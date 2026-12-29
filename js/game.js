@@ -52,6 +52,8 @@
       this.bestScore = this._loadBest();
       this.shotsLeft = 0;
       this.shotsUsed = 0;
+      this.levelTimeLimit = 60;
+      this.timeRemaining = 60;
       this.resultDelayTimer = 0;
 
       // Fixed-timestep animation loop & FPS smoothing
@@ -96,6 +98,7 @@
         hudLevel: document.getElementById("hud-level"),
         hudState: document.getElementById("hud-state"),
         hudTargets: document.getElementById("hud-targets"),
+        hudTimer: document.getElementById("hud-timer"),
         hudShots: document.getElementById("hud-shots"),
         hudScore: document.getElementById("hud-score"),
         hudBest: document.getElementById("hud-best"),
@@ -585,6 +588,8 @@
 
       this.shotsLeft = lv.maxShots;
       this.shotsUsed = 0;
+      this.levelTimeLimit = lv.timeLimit || 60;
+      this.timeRemaining = this.levelTimeLimit;
       this.levelScore = 0;
       this.resultDelayTimer = 0;
       this.accumulator = 0;
@@ -899,6 +904,14 @@
       this.dom.hudShots.textContent = String(this.shotsLeft);
       this.dom.hudScore.textContent = String(this.score);
       this.dom.hudBest.textContent = String(this.bestScore);
+      if (this.dom.hudTimer) {
+        const secs = Math.max(0, Math.ceil(this.timeRemaining));
+        const mm = String(Math.floor(secs / 60)).padStart(2, "0");
+        const ss = String(secs % 60).padStart(2, "0");
+        this.dom.hudTimer.textContent = `${mm}:${ss}`;
+        this.dom.hudTimer.className =
+          secs <= 10 ? "value amber" : "value cyan";
+      }
     }
 
     _showWinOverlay() {
@@ -1011,6 +1024,19 @@
 
       // Physics always updates smoothly for live moving gates & relays (except when paused)
       this.physics.step(dt);
+
+      // Dynamic countdown timer during active gameplay
+      if (
+        this.state === GAME_STATES.READY ||
+        this.state === GAME_STATES.AIMING ||
+        this.state === GAME_STATES.SIMULATING
+      ) {
+        this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+        if (this.timeRemaining <= 0 && !this.physics.allTargetsCleared()) {
+          this._setState(GAME_STATES.FAILED);
+          this.resultDelayTimer = 0.25;
+        }
+      }
 
       // Subtle directional thrust sparks when steering the active controllable ball
       if (
@@ -2031,6 +2057,7 @@
       }
 
       this._render();
+      this._updateHUD();
       this._updateTelemetryHUD();
       requestAnimationFrame((t) => this._loop(t));
     }
