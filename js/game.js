@@ -585,11 +585,16 @@
       this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
       const lv = LEVELS[this.levelIndex];
       this.physics.loadArena(lv);
+      this.keysDown.clear();
+      this.physics.setControlInput(0, 0);
 
       this.shotsLeft = lv.maxShots;
       this.shotsUsed = 0;
       this.levelTimeLimit = lv.timeLimit || 60;
       this.timeRemaining = this.levelTimeLimit;
+      if (this.levelScore > 0 && !this.clearedLevels.has(this.levelIndex)) {
+        this.score = Math.max(0, this.score - this.levelScore);
+      }
       this.levelScore = 0;
       this.resultDelayTimer = 0;
       this.accumulator = 0;
@@ -976,12 +981,14 @@
       const rem = this.physics.getRemainingTargetsCount();
       const tot = this.physics.getTotalTargetsCount();
       this.sound.playFail();
+      const timeUp = this.timeRemaining <= 0;
       this.dom.resultTag.textContent = `LEVEL ${lv.id} FAILED`;
-      this.dom.resultTitle.textContent = "Out of Shots";
-      this.dom.resultText.textContent =
-        rem === 1
-          ? `So close! ${rem} of ${tot} target remained. Adjust your aim and watch the moving hazard timing.`
-          : `${rem} of ${tot} targets remained. Use precise aiming, bank ramps, and momentum to clear them all!`;
+      this.dom.resultTitle.textContent = timeUp ? "Time's Up!" : "Out of Shots";
+      this.dom.resultText.textContent = timeUp
+        ? `Timer expired with ${rem} of ${tot} target${rem === 1 ? "" : "s"} remaining. Try again!`
+        : rem === 1
+        ? `So close! ${rem} of ${tot} target remained. Adjust your aim and watch the moving hazard timing.`
+        : `${rem} of ${tot} targets remained. Use precise aiming, bank ramps, and momentum to clear them all!`;
 
       this.dom.resultStat1Val.textContent = String(this.levelScore);
       this.dom.resultStat2Val.textContent = String(this.score);
