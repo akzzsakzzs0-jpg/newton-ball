@@ -904,18 +904,40 @@
     _showWinOverlay() {
       const lv = LEVELS[this.levelIndex];
       const isLast = this.levelIndex >= LEVELS.length - 1;
-      this.dom.resultTag.textContent = isLast ? "CHAMPION" : `ARENA ${lv.id} CLEARED`;
-      this.dom.resultTitle.textContent = isLast ? "Vault Conquered!" : lv.name;
+      const isLevel1 = lv.id === 1;
+      const shotWord = this.shotsUsed === 1 ? "shot" : "shots";
+
+      // Trigger celebratory success burst across the arena
+      this._spawnShockwave(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.45, 24, 240, "#34d399", 0.9);
+      this._spawnSparks(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.42, 34, "#fbbf24", 360);
+      this._spawnSparks(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.42, 26, "#34d399", 320);
+
+      this.dom.resultTag.textContent = isLast
+        ? "CHAMPION"
+        : isLevel1
+        ? "LEVEL 1 COMPLETE"
+        : `LEVEL ${lv.id} COMPLETE`;
+      this.dom.resultTitle.textContent = isLast
+        ? "Vault Conquered!"
+        : isLevel1
+        ? "Victory! All Targets Cleared"
+        : lv.name;
       this.dom.resultText.textContent = isLast
         ? "You mastered all 5 G0403: Newton Ball physics arenas!"
-        : `Quantum Core shattered in ${this.shotsUsed} shot${this.shotsUsed === 1 ? "" : "s"}!`;
+        : isLevel1
+        ? `All targets cleared in ${this.shotsUsed} ${shotWord}! Ready for the next challenge?`
+        : `All targets cleared in ${this.shotsUsed} ${shotWord}!`;
 
       this.dom.resultStat1Val.textContent = String(this.levelScore);
       this.dom.resultStat2Val.textContent = String(this.score);
       this.dom.resultStat3Val.textContent = String(this.bestScore);
 
-      this.dom.btnResultPrimary.textContent = isLast ? "Play Again" : "Next Arena";
+      this.dom.btnResultPrimary.textContent = isLast
+        ? "Play Again"
+        : `Continue to Level ${lv.id + 1}`;
       this.dom.btnResultPrimary.onclick = () => {
+        this.sound.unlock();
+        this.dom.overlayResult.classList.remove("celebrate");
         if (isLast) {
           this.score = 0;
           this.clearedLevels.clear();
@@ -924,9 +946,16 @@
           this.loadLevel(this.levelIndex + 1, true);
         }
       };
-      this.dom.btnResultSecondary.textContent = "Replay Arena";
-      this.dom.btnResultSecondary.onclick = () => this.loadLevel(this.levelIndex, true);
+      this.dom.btnResultSecondary.textContent = "Replay Level";
+      this.dom.btnResultSecondary.onclick = () => {
+        this.sound.unlock();
+        this.dom.overlayResult.classList.remove("celebrate");
+        this.loadLevel(this.levelIndex, true);
+      };
       this.dom.overlayResult.classList.remove("hidden");
+      this.dom.overlayResult.classList.remove("celebrate");
+      void this.dom.overlayResult.offsetWidth;
+      this.dom.overlayResult.classList.add("celebrate");
     }
 
     _showFailOverlay() {
