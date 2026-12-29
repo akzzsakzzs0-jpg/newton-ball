@@ -163,6 +163,12 @@ body {
   transform: scale(0.96);
 }
 
+.icon-btn.active {
+  border-color: rgba(56, 189, 248, 0.72);
+  background: rgba(56, 189, 248, 0.16);
+  color: #bae6fd;
+}
+
 .icon-btn.muted {
   color: var(--text-muted);
   border-color: rgba(244, 63, 94, 0.4);
@@ -192,6 +198,59 @@ body {
 
 #game-canvas.dragging {
   cursor: grabbing;
+}
+
+/* Compact Live Physics Telemetry Card */
+.telemetry-card {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  background: rgba(7, 14, 28, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  backdrop-filter: blur(8px);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: #cbd5e1;
+  pointer-events: none;
+  z-index: 4;
+  min-width: 196px;
+}
+
+.tel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  color: var(--accent-cyan);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  font-size: 0.62rem;
+  margin-bottom: 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.tel-fps {
+  color: #6ee7b7;
+}
+
+.tel-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  line-height: 1.42;
+}
+
+.tel-key {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.tel-val {
+  color: #f1f5f9;
+  text-align: right;
 }
 
 /* Floating Stage Toast */
@@ -610,5 +669,9 @@ body {
   .arena-caption {
     font-size: 0.66rem;
     padding: 3px 10px;
+  }
+
+  .telemetry-card {
+    display: none;
   }
 }

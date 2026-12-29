@@ -9,6 +9,7 @@
   const ARENA_WIDTH = 1280;
   const ARENA_HEIGHT = 720;
   const WALL_THICKNESS = 28;
+  const PIXELS_PER_METER = 100;
 
   class ArenaPhysics {
     constructor(options = {}) {
@@ -114,6 +115,9 @@
         y,
         vx,
         vy,
+        ax: 0,
+        ay: this.gravity,
+        speed: Math.hypot(vx, vy),
         r,
         mass: 1,
         restitution: 0.74,
@@ -128,6 +132,67 @@
       };
       this.balls.push(ball);
       return ball;
+    }
+
+    /**
+     * Computes instantaneous net acceleration vector (gravity + linear air drag).
+     */
+    computeAcceleration(vx, vy) {
+      return {
+        ax: -this.airDrag * vx,
+        ay: this.gravity - this.airDrag * vy,
+      };
+    }
+
+    /**
+     * Returns live physics telemetry (gravity, velocity, acceleration, energy, momentum)
+     * for the primary active ball (or ready launch state).
+     */
+    getTelemetry() {
+      const floorY = this.height - this.wall;
+      const gMeters = this.gravity / PIXELS_PER_METER;
+      const active = this.balls[this.balls.length - 1];
+
+      if (!active) {
+        const hMeters = Math.max(0, (floorY - this.launchZone.y) / PIXELS_PER_METER);
+        const pe = gMeters * hMeters;
+        return {
+          hasBall: false,
+          g: gMeters,
+          vx: 0,
+          vy: 0,
+          ax: 0,
+          ay: gMeters,
+          speed: 0,
+          momentum: 0,
+          ke: 0,
+          pe,
+          te: pe,
+        };
+      }
+
+      const vxM = active.vx / PIXELS_PER_METER;
+      const vyM = active.vy / PIXELS_PER_METER;
+      const axM = active.ax / PIXELS_PER_METER;
+      const ayM = active.ay / PIXELS_PER_METER;
+      const speedM = Math.hypot(vxM, vyM);
+      const hMeters = Math.max(0, (floorY - (active.y + active.r)) / PIXELS_PER_METER);
+      const ke = 0.5 * active.mass * speedM * speedM;
+      const pe = active.mass * gMeters * hMeters;
+
+      return {
+        hasBall: true,
+        g: gMeters,
+        vx: vxM,
+        vy: vyM,
+        ax: axM,
+        ay: ayM,
+        speed: speedM,
+        momentum: active.mass * speedM,
+        ke,
+        pe,
+        te: ke + pe,
+      };
     }
 
     computeLaunchVelocity(pullX, pullY) {
@@ -165,7 +230,6 @@
       let y = startY;
       let curVx = vx;
       let curVy = vy;
-      const dragFactor = Math.max(0, 1 - this.airDrag * stepDt);
 
       const minX = this.wall + 18;
       const maxX = this.width - this.wall - 18;
@@ -173,9 +237,9 @@
       const maxY = this.height - this.wall - 18;
 
       for (let i = 0; i < steps; i++) {
-        curVy += this.gravity * stepDt;
-        curVx *= dragFactor;
-        curVy *= dragFactor;
+        const acc = this.computeAcceleration(curVx, curVy);
+        curVx += acc.ax * stepDt;
+        curVy += acc.ay * stepDt;
         x += curVx * stepDt;
         y += curVy * stepDt;
 
@@ -210,6 +274,7 @@
       for (const rl of this.relays) rl.flash = Math.max(0, rl.flash - clampedDt * 4.2);
 
       for (const ball of this.balls) {
+        ball.speed = Math.hypot(ball.vx, ball.vy);
         ball.flash = Math.max(0, ball.flash - clampedDt * 5);
         ball.age += clampedDt;
         const spd = Math.hypot(ball.vx, ball.vy);
@@ -353,7 +418,6 @@
     }
 
     _updateBalls(dt) {
-      const dragFactor = Math.max(0, 1 - this.airDrag * dt);
       const minX = this.wall;
       const maxX = this.width - this.wall;
       const minY = this.wall;
@@ -362,9 +426,15 @@
       for (const ball of this.balls) {
         if (!ball.alive) continue;
 
-        ball.vy += this.gravity * dt;
-        ball.vx *= dragFactor;
-        ball.vy *= dragFactor;
+        // Explicit acceleration -> velocity -> position (semi-implicit Euler integration)
+        const acc = this.computeAcceleration(ball.vx, ball.vy);
+        ball.ax = acc.ax;
+        ball.ay = acc.ay;
+
+        ball.vx += ball.ax * dt;
+        ball.vy += ball.ay * dt;
+        ball.speed = Math.hypot(ball.vx, ball.vy);
+
         ball.x += ball.vx * dt;
         ball.y += ball.vy * dt;
 
@@ -604,5 +674,5 @@
   }
 
   global.ArenaPhysics = ArenaPhysics;
-  global.ARENA_CONSTANTS = { ARENA_WIDTH, ARENA_HEIGHT, WALL_THICKNESS };
+  global.ARENA_CONSTANTS = { ARENA_WIDTH, ARENA_HEIGHT, WALL_THICKNESS, PIXELS_PER_METER };
 })(window);

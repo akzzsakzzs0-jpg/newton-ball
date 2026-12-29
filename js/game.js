@@ -7,6 +7,19 @@
   const { ARENA_WIDTH, ARENA_HEIGHT, WALL_THICKNESS } = global.ARENA_CONSTANTS;
   const LEVELS = global.ARENA_LEVELS;
 
+  const FIXED_DT = 1 / 120;
+  const MAX_ACCUM_DT = 0.05;
+
+  const GAME_STATES = Object.freeze({
+    MENU: "menu",
+    READY: "ready",
+    AIMING: "aiming",
+    SIMULATING: "simulating",
+    PAUSED: "paused",
+    WON: "won",
+    FAILED: "failed",
+  });
+
   class NewtonArenaGame {
     constructor() {
       this.canvas = document.getElementById("game-canvas");
@@ -23,8 +36,10 @@
         onTargetHit: (ev) => this._onTargetHit(ev),
       });
 
-      // Game State
-      this.started = false;
+      // Explicit Game State Machine
+      this.state = GAME_STATES.MENU;
+      this.stateBeforePause = GAME_STATES.READY;
+      this.showTelemetry = true;
       this.levelIndex = 0;
       this.clearedLevels = new Set();
       this.score = 0;
@@ -32,18 +47,20 @@
       this.bestScore = this._loadBest();
       this.shotsLeft = 0;
       this.shotsUsed = 0;
-      this.levelWon = false;
-      this.levelFailed = false;
       this.resultDelayTimer = 0;
 
+      // Fixed-timestep animation loop & FPS smoothing
+      this.accumulator = 0;
+      this.fps = 60;
+      this.fpsFrames = 0;
+      this.fpsClock = 0;
+
       // Aim / Slingshot
-      this.isAiming = false;
       this.pullX = 0;
       this.pullY = 0;
       this.aimPower = 0;
       this.aimVx = 0;
       this.aimVy = 0;
-      this.ballReady = true;
 
       // Viewport transform (letterboxed crisp scaling inside single screen)
       this.viewW = 1280;
@@ -69,9 +86,18 @@
 
       this.dom = {
         hudLevel: document.getElementById("hud-level"),
+        hudState: document.getElementById("hud-state"),
         hudShots: document.getElementById("hud-shots"),
         hudScore: document.getElementById("hud-score"),
         hudBest: document.getElementById("hud-best"),
+        telemetryCard: document.getElementById("telemetry-card"),
+        telGravity: document.getElementById("tel-g"),
+        telVelocity: document.getElementById("tel-v"),
+        telAccel: document.getElementById("tel-a"),
+        telEnergy: document.getElementById("tel-e"),
+        telFps: document.getElementById("tel-fps"),
+        btnPause: document.getElementById("btn-pause"),
+        btnTelemetry: document.getElementById("btn-telemetry"),
         btnMute: document.getElementById("btn-mute"),
         btnRestart: document.getElementById("btn-restart"),
         btnResetBall: document.getElementById("btn-reset-ball"),
@@ -81,6 +107,9 @@
         toast: document.getElementById("toast"),
         overlayStart: document.getElementById("overlay-start"),
         btnStart: document.getElementById("btn-start-arena"),
+        overlayPause: document.getElementById("overlay-pause"),
+        btnResume: document.getElementById("btn-resume"),
+        btnPauseRestart: document.getElementById("btn-pause-restart"),
         overlayResult: document.getElementById("overlay-result"),
         resultTag: document.getElementById("result-tag"),
         resultTitle: document.getElementById("result-title"),
@@ -92,13 +121,62 @@
         btnResultSecondary: document.getElementById("btn-result-secondary"),
       };
 
+      this.resizeObserver = null;
       this._buildLevelButtons();
       this._bindEvents();
       this._resize();
       this.loadLevel(0, false);
+      this._setState(GAME_STATES.MENU);
 
       this.lastTime = 0;
       requestAnimationFrame((t) => this._loop(t));
+    }
+
+    _setState(nextState) {
+      this.state = nextState;
+      const labels = {
+        [GAME_STATES.MENU]: "MENU",
+        [GAME_STATES.READY]: "READY",
+        [GAME_STATES.AIMING]: "AIMING",
+        [GAME_STATES.SIMULATING]: "IN FLIGHT",
+        [GAME_STATES.PAUSED]: "PAUSED",
+        [GAME_STATES.WON]: "CLEARED",
+        [GAME_STATES.FAILED]: "RETRY",
+      };
+      if (this.dom.hudState) {
+        this.dom.hudState.textContent = labels[nextState] || nextState.toUpperCase();
+      }
+      if (this.dom.btnPause) {
+        this.dom.btnPause.textContent = nextState === GAME_STATES.PAUSED ? "Resume" : "Pause";
+      }
+      if (this.dom.overlayPause) {
+        this.dom.overlayPause.classList.toggle("hidden", nextState !== GAME_STATES.PAUSED);
+      }
+    }
+
+    togglePause() {
+      if (this.state === GAME_STATES.MENU || this.state === GAME_STATES.WON || this.state === GAME_STATES.FAILED) {
+        return;
+      }
+      if (this.state === GAME_STATES.PAUSED) {
+        this.lastTime = performance.now();
+        this.accumulator = 0;
+        this._setState(this.stateBeforePause);
+      } else {
+        this.stateBeforePause = this.state === GAME_STATES.AIMING ? GAME_STATES.READY : this.state;
+        this.canvas.classList.remove("dragging");
+        this._setState(GAME_STATES.PAUSED);
+      }
+    }
+
+    toggleTelemetry() {
+      this.showTelemetry = !this.showTelemetry;
+      if (this.dom.telemetryCard) {
+        this.dom.telemetryCard.classList.toggle("hidden", !this.showTelemetry);
+      }
+      if (this.dom.btnTelemetry) {
+        this.dom.btnTelemetry.classList.toggle("active", this.showTelemetry);
+      }
     }
 
     _loadBest() {
@@ -263,7 +341,6 @@
         btn.title = `${lv.id}: ${lv.name}`;
         btn.addEventListener("click", () => {
           this.sound.unlock();
-          this.started = true;
           this.dom.overlayStart.classList.add("hidden");
           this.loadLevel(i, true);
         });
@@ -281,13 +358,42 @@
 
     _bindEvents() {
       window.addEventListener("resize", () => this._resize());
+      if (typeof ResizeObserver !== "undefined" && this.canvas.parentElement) {
+        this.resizeObserver = new ResizeObserver(() => this._resize());
+        this.resizeObserver.observe(this.canvas.parentElement);
+      }
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden && this.state === GAME_STATES.SIMULATING) {
+          this.togglePause();
+        } else if (!document.hidden) {
+          this.lastTime = performance.now();
+          this.accumulator = 0;
+        }
+      });
 
       this.dom.btnStart.addEventListener("click", () => {
         this.sound.unlock();
-        this.started = true;
         this.dom.overlayStart.classList.add("hidden");
+        this._setState(GAME_STATES.READY);
         this._showToast(`Arena ${LEVELS[this.levelIndex].id}: ${LEVELS[this.levelIndex].name}`, "cyan");
       });
+
+      if (this.dom.btnPause) {
+        this.dom.btnPause.addEventListener("click", () => this.togglePause());
+      }
+      if (this.dom.btnResume) {
+        this.dom.btnResume.addEventListener("click", () => this.togglePause());
+      }
+      if (this.dom.btnPauseRestart) {
+        this.dom.btnPauseRestart.addEventListener("click", () => {
+          this.sound.unlock();
+          this.loadLevel(this.levelIndex, true);
+        });
+      }
+      if (this.dom.btnTelemetry) {
+        this.dom.btnTelemetry.addEventListener("click", () => this.toggleTelemetry());
+      }
 
       this.dom.btnMute.addEventListener("click", () => {
         this.sound.unlock();
@@ -298,22 +404,23 @@
 
       this.dom.btnRestart.addEventListener("click", () => {
         this.sound.unlock();
+        this.dom.overlayStart.classList.add("hidden");
         this.loadLevel(this.levelIndex, true);
       });
 
       this.dom.btnResetBall.addEventListener("click", () => {
         this.sound.unlock();
-        if (this.levelWon || this.levelFailed) return;
+        if (this.state === GAME_STATES.WON || this.state === GAME_STATES.FAILED || this.state === GAME_STATES.MENU) return;
         this._readyNextBall();
       });
 
       this.dom.btnDemoLaunch.addEventListener("click", () => {
         this.sound.unlock();
-        if (!this.started) {
-          this.started = true;
+        if (this.state === GAME_STATES.MENU) {
           this.dom.overlayStart.classList.add("hidden");
+          this._setState(GAME_STATES.READY);
         }
-        if (this.levelWon || this.levelFailed || !this.ballReady) return;
+        if (this.state !== GAME_STATES.READY) return;
         const lv = LEVELS[this.levelIndex];
         const pull = lv.hintLaunch || { x: lv.launchZone.x - 95, y: lv.launchZone.y + 85 };
         this._fireFrom(pull.x, pull.y);
@@ -327,22 +434,28 @@
       window.addEventListener("keydown", (e) => {
         const key = e.key.toLowerCase();
         if (key === "r") {
+          this.dom.overlayStart.classList.add("hidden");
           this.loadLevel(this.levelIndex, true);
+        } else if (key === "p") {
+          this.togglePause();
+        } else if (key === "t") {
+          this.toggleTelemetry();
         } else if (key === " ") {
           e.preventDefault();
-          if (!this.started) {
+          if (this.state === GAME_STATES.MENU) {
             this.dom.btnStart.click();
-          } else if (this.levelWon && !this.dom.overlayResult.classList.contains("hidden")) {
+          } else if (this.state === GAME_STATES.PAUSED) {
+            this.togglePause();
+          } else if (this.state === GAME_STATES.WON && !this.dom.overlayResult.classList.contains("hidden")) {
             this.dom.btnResultPrimary.click();
-          } else if (this.ballReady) {
+          } else if (this.state === GAME_STATES.READY) {
             this.dom.btnDemoLaunch.click();
-          } else {
+          } else if (this.state === GAME_STATES.SIMULATING) {
             this._readyNextBall();
           }
         } else if (key === "m") {
           this.dom.btnMute.click();
         } else if (key >= "1" && key <= String(LEVELS.length)) {
-          this.started = true;
           this.dom.overlayStart.classList.add("hidden");
           this.loadLevel(Number(key) - 1, true);
         }
@@ -357,20 +470,20 @@
       this.shotsLeft = lv.maxShots;
       this.shotsUsed = 0;
       this.levelScore = 0;
-      this.levelWon = false;
-      this.levelFailed = false;
       this.resultDelayTimer = 0;
-      this.isAiming = false;
-      this.ballReady = true;
+      this.accumulator = 0;
       this.particles = [];
       this.shockwaves = [];
       this.popups = [];
       this.screenShake = 0;
+      this.hitStopTimer = 0;
 
       this.dom.overlayResult.classList.add("hidden");
       this.dom.captionText.textContent = `Arena ${lv.id} — ${lv.name}: ${lv.subtitle}`;
+      this._setState(GAME_STATES.READY);
       this._syncLevelButtons();
       this._updateHUD();
+      this._updateTelemetryHUD();
 
       if (announce) {
         this._showToast(`Arena ${lv.id}: ${lv.name}`, "cyan");
@@ -379,8 +492,7 @@
 
     _readyNextBall() {
       if (this.shotsLeft <= 0) return;
-      this.isAiming = false;
-      this.ballReady = true;
+      this._setState(GAME_STATES.READY);
       this._showToast("Ball ready in Launch Bay", "cyan");
     }
 
@@ -414,7 +526,7 @@
 
     _onPointerDown(e) {
       this.sound.unlock();
-      if (!this.started || this.levelWon || this.levelFailed) return;
+      if (this.state !== GAME_STATES.READY && this.state !== GAME_STATES.SIMULATING) return;
       if (!this.dom.overlayResult.classList.contains("hidden")) return;
 
       const pos = this._toArenaCoords(e);
@@ -422,8 +534,7 @@
       const dist = Math.hypot(pos.x - lz.x, pos.y - lz.y);
 
       if (dist <= lz.radius * 1.45 && this.shotsLeft > 0) {
-        if (!this.ballReady) this.ballReady = true;
-        this.isAiming = true;
+        this._setState(GAME_STATES.AIMING);
         this._updateAim(pos.x, pos.y);
         this.canvas.classList.add("dragging");
         try {
@@ -435,17 +546,19 @@
     }
 
     _onPointerMove(e) {
-      if (!this.isAiming) return;
+      if (this.state !== GAME_STATES.AIMING) return;
       const pos = this._toArenaCoords(e);
       this._updateAim(pos.x, pos.y);
     }
 
     _onPointerUp() {
-      if (!this.isAiming) return;
-      this.isAiming = false;
+      if (this.state !== GAME_STATES.AIMING) return;
       this.canvas.classList.remove("dragging");
 
-      if (this.aimPower < 0.08) return;
+      if (this.aimPower < 0.08) {
+        this._setState(GAME_STATES.READY);
+        return;
+      }
       this._fireFrom(this.pullX, this.pullY);
     }
 
@@ -472,7 +585,7 @@
       this.physics.spawnBall(lz.x, lz.y, res.vx, res.vy, 18);
       this.shotsLeft -= 1;
       this.shotsUsed += 1;
-      this.ballReady = false;
+      this._setState(GAME_STATES.SIMULATING);
       this.sound.playLaunch(res.power);
 
       // Launch burst FX
@@ -525,8 +638,8 @@
     }
 
     _onTargetHit(ev) {
-      if (this.levelWon) return;
-      this.levelWon = true;
+      if (this.state === GAME_STATES.WON) return;
+      this._setState(GAME_STATES.WON);
       this.clearedLevels.add(this.levelIndex);
       this.sound.playTargetHit();
       this.screenShake = 11;
@@ -647,7 +760,17 @@
       this.dom.overlayResult.classList.remove("hidden");
     }
 
-    _update(dt) {
+    _updateTelemetryHUD() {
+      if (!this.showTelemetry || !this.dom.telGravity) return;
+      const t = this.physics.getTelemetry();
+      this.dom.telGravity.textContent = `${t.g.toFixed(2)} m/s²`;
+      this.dom.telVelocity.textContent = `${t.speed.toFixed(2)} m/s (${t.vx.toFixed(1)}, ${t.vy.toFixed(1)})`;
+      this.dom.telAccel.textContent = `(${t.ax.toFixed(2)}, ${t.ay.toFixed(2)}) m/s²`;
+      this.dom.telEnergy.textContent = `KE ${t.ke.toFixed(1)} · PE ${t.pe.toFixed(1)} J`;
+      this.dom.telFps.textContent = `${Math.round(this.fps)} FPS`;
+    }
+
+    _updateFixed(dt) {
       this.clock += dt;
 
       if (this.hitStopTimer > 0) {
@@ -655,6 +778,7 @@
         return;
       }
 
+      // Physics always updates smoothly for live moving gates & relays (except when paused)
       this.physics.step(dt);
 
       // Dust motes drift gently through spotlights
@@ -670,13 +794,13 @@
       }
 
       // Auto-ready next ball once launched ball settles or ages out
-      if (!this.levelWon && !this.levelFailed && !this.ballReady && this.physics.balls.length > 0) {
+      if (this.state === GAME_STATES.SIMULATING && this.physics.balls.length > 0) {
         const latest = this.physics.balls[this.physics.balls.length - 1];
         if (latest.restTimer > 0.7 || latest.age > 6.5) {
           if (this.shotsLeft > 0) {
-            this.ballReady = true;
+            this._setState(GAME_STATES.READY);
           } else {
-            this.levelFailed = true;
+            this._setState(GAME_STATES.FAILED);
             this.resultDelayTimer = 0.55;
           }
         }
@@ -686,8 +810,8 @@
       if (this.resultDelayTimer > 0) {
         this.resultDelayTimer -= dt;
         if (this.resultDelayTimer <= 0) {
-          if (this.levelWon) this._showWinOverlay();
-          else if (this.levelFailed) this._showFailOverlay();
+          if (this.state === GAME_STATES.WON) this._showWinOverlay();
+          else if (this.state === GAME_STATES.FAILED) this._showFailOverlay();
         }
       }
 
@@ -873,7 +997,7 @@
       ctx.fillText("LAUNCH ZONE", lz.x, lz.y + lz.radius + 17);
 
       // Slingshot band & predicted trajectory arc while aiming
-      if (this.isAiming && this.aimPower > 0.05) {
+      if (this.state === GAME_STATES.AIMING && this.aimPower > 0.05) {
         // Elastic tension line
         ctx.strokeStyle = this.aimPower > 0.78 ? "#fbbf24" : "#38bdf8";
         ctx.lineWidth = 4;
@@ -1175,10 +1299,16 @@
 
     _drawBalls(ctx) {
       // Draw ready ball inside the launch bay
-      if (this.ballReady && !this.levelWon && this.shotsLeft > 0) {
-        const bx = this.isAiming ? this.pullX : this.physics.launchZone.x;
-        const by = this.isAiming ? this.pullY : this.physics.launchZone.y;
-        this._drawChromeSphere(ctx, bx, by, 18, this.isAiming ? 0.55 : 0.15, "#38bdf8");
+      const showReadyBall =
+        (this.state === GAME_STATES.READY ||
+          this.state === GAME_STATES.AIMING ||
+          this.state === GAME_STATES.MENU) &&
+        this.shotsLeft > 0;
+      if (showReadyBall) {
+        const isAim = this.state === GAME_STATES.AIMING;
+        const bx = isAim ? this.pullX : this.physics.launchZone.x;
+        const by = isAim ? this.pullY : this.physics.launchZone.y;
+        this._drawChromeSphere(ctx, bx, by, 18, isAim ? 0.55 : 0.15, "#38bdf8");
       }
 
       // Draw launched balls with kinetic trails
@@ -1352,14 +1482,34 @@
 
     _loop(ts) {
       if (!this.lastTime) this.lastTime = ts;
-      const dt = Math.min(0.035, Math.max(0.001, (ts - this.lastTime) / 1000));
+      const rawDt = Math.max(0, (ts - this.lastTime) / 1000);
       this.lastTime = ts;
+      const frameDt = Math.min(MAX_ACCUM_DT, rawDt);
 
-      this._update(dt);
+      // Rolling FPS meter
+      this.fpsFrames += 1;
+      this.fpsClock += rawDt;
+      if (this.fpsClock >= 0.4) {
+        this.fps = Math.min(240, this.fpsFrames / this.fpsClock);
+        this.fpsFrames = 0;
+        this.fpsClock = 0;
+      }
+
+      if (this.state !== GAME_STATES.PAUSED) {
+        this.accumulator = Math.min(MAX_ACCUM_DT, this.accumulator + frameDt);
+        while (this.accumulator >= FIXED_DT) {
+          this._updateFixed(FIXED_DT);
+          this.accumulator -= FIXED_DT;
+        }
+      }
+
       this._render();
+      this._updateTelemetryHUD();
       requestAnimationFrame((t) => this._loop(t));
     }
   }
+
+  global.GAME_STATES = GAME_STATES;
 
   global.NewtonArenaGame = NewtonArenaGame;
   window.addEventListener("DOMContentLoaded", () => {

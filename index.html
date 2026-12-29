@@ -20,6 +20,10 @@
             <span id="hud-level" class="value cyan">1/5</span>
           </div>
           <div class="stat-pill">
+            <span class="label">State</span>
+            <span id="hud-state" class="value cyan">MENU</span>
+          </div>
+          <div class="stat-pill">
             <span class="label">Shots</span>
             <span id="hud-shots" class="value amber">5</span>
           </div>
@@ -34,6 +38,12 @@
         </div>
 
         <div class="top-actions">
+          <button id="btn-telemetry" class="icon-btn active" type="button" title="Toggle physics telemetry (T)">
+            Physics
+          </button>
+          <button id="btn-pause" class="icon-btn" type="button" title="Pause / Resume (P)">
+            Pause
+          </button>
           <button id="btn-mute" class="icon-btn" type="button" title="Toggle sound (M)">
             Sound: On
           </button>
@@ -45,6 +55,18 @@
 
       <main class="stage-wrapper">
         <canvas id="game-canvas" aria-label="G0403 Newton Ball 2D Physics Arena"></canvas>
+
+        <!-- Compact Live Physics Telemetry Readout -->
+        <aside id="telemetry-card" class="telemetry-card" aria-label="Live physics telemetry">
+          <div class="tel-head">
+            <span>PHYSICS TELEMETRY</span>
+            <span id="tel-fps" class="tel-fps">60 FPS</span>
+          </div>
+          <div class="tel-row"><span class="tel-key">g</span><span id="tel-g" class="tel-val">7.40 m/s²</span></div>
+          <div class="tel-row"><span class="tel-key">v</span><span id="tel-v" class="tel-val">0.00 m/s (0.0, 0.0)</span></div>
+          <div class="tel-row"><span class="tel-key">a</span><span id="tel-a" class="tel-val">(0.00, 7.40) m/s²</span></div>
+          <div class="tel-row"><span class="tel-key">E</span><span id="tel-e" class="tel-val">KE 0.0 · PE 0.0 J</span></div>
+        </aside>
 
         <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
@@ -71,6 +93,25 @@
             <div class="btn-row">
               <button id="btn-start-arena" class="primary-btn" type="button">
                 Enter Arena
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Pause Overlay -->
+        <section id="overlay-pause" class="overlay hidden">
+          <div class="overlay-card">
+            <span class="overlay-tag">Simulation Paused</span>
+            <h2 class="overlay-title">PAUSED</h2>
+            <p class="overlay-text">
+              Fixed-timestep physics loop frozen. Resume to continue the shot or restart the arena.
+            </p>
+            <div class="btn-row">
+              <button id="btn-resume" class="primary-btn" type="button">
+                Resume
+              </button>
+              <button id="btn-pause-restart" class="secondary-btn" type="button">
+                Restart Arena
               </button>
             </div>
           </div>
@@ -123,7 +164,7 @@
         </div>
 
         <div class="hint-shortcuts">
-          Drag ball to aim · <kbd>Space</kbd> Launch · <kbd>1-5</kbd> Arena · <kbd>R</kbd> Restart · <kbd>M</kbd> Mute
+          Drag to aim · <kbd>Space</kbd> Launch · <kbd>P</kbd> Pause · <kbd>T</kbd> Physics · <kbd>1-5</kbd> Arena · <kbd>R</kbd> Reset
         </div>
       </footer>
     </div>
