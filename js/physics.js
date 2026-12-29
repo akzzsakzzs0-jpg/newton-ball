@@ -939,9 +939,10 @@
     _notifyWall(ball, x, y, speed) {
       if (speed < 48) return;
       ball.bounces += 1;
+      const impactStrength = Math.max(0, Math.min(1, speed / 900));
       ball.flash = Math.max(ball.flash, Math.min(1, speed / 420));
       if (typeof this.onWallHit === "function") {
-        this.onWallHit({ x, y, speed, ball });
+        this.onWallHit({ x, y, speed, impactStrength, ball });
       }
     }
 
@@ -1039,7 +1040,8 @@
             if (typeof this.onPlatformHit === "function") {
               const wx = p.x + (closestX * wCos - closestY * wSin);
               const wy = p.y + (closestX * wSin + closestY * wCos);
-              this.onPlatformHit({ x: wx, y: wy, speed: impactSpeed, platform: p, ball });
+              const impactStrength = Math.max(0, Math.min(1, impactSpeed / 900));
+              this.onPlatformHit({ x: wx, y: wy, speed: impactSpeed, impactStrength, platform: p, ball });
             }
           }
         }
