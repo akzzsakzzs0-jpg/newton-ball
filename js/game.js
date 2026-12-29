@@ -1391,34 +1391,48 @@
       for (const p of this.physics.platforms) {
         ctx.save();
 
-        // Draw guide rail behind moving gate obstacles
+        // Draw guide rail & pulsing visual warning path behind moving hazard gates
         if (p.motion) {
-          ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
-          ctx.lineWidth = 6;
+          const warnPulse = 0.5 + 0.5 * Math.sin(this.clock * 5.6 + (p.motion.phase || 0));
+          ctx.save();
+          ctx.strokeStyle = `rgba(245, 158, 11, ${(0.22 + warnPulse * 0.2).toFixed(3)})`;
+          ctx.lineWidth = 4;
+          ctx.setLineDash([8, 6]);
           ctx.lineCap = "round";
           ctx.beginPath();
           if (p.motion.axis === "y") {
             ctx.moveTo(p.baseX, p.baseY - p.motion.amp - p.h * 0.35);
             ctx.lineTo(p.baseX, p.baseY + p.motion.amp + p.h * 0.35);
-          } else {
+          } else if (p.motion.axis === "x") {
             ctx.moveTo(p.baseX - p.motion.amp - p.w * 0.35, p.baseY);
             ctx.lineTo(p.baseX + p.motion.amp + p.w * 0.35, p.baseY);
+          } else if (p.motion.axis === "orbit") {
+            const rx = p.motion.ampX ?? p.motion.amp ?? 70;
+            const ry = p.motion.ampY ?? p.motion.amp ?? 70;
+            ctx.ellipse(p.baseX, p.baseY, rx, ry, 0, 0, Math.PI * 2);
+          } else if (p.motion.axis === "diagonal") {
+            const ax = p.motion.ampX ?? p.motion.amp ?? 80;
+            const ay = p.motion.ampY ?? p.motion.amp ?? 80;
+            ctx.moveTo(p.baseX - ax, p.baseY - ay);
+            ctx.lineTo(p.baseX + ax, p.baseY + ay);
           }
           ctx.stroke();
+          ctx.setLineDash([]);
 
-          // End-stop LED dots
-          ctx.fillStyle = "#f59e0b";
+          // End-stop warning LED dots for linear patrols
+          ctx.fillStyle = warnPulse > 0.5 ? "#fb7185" : "#f59e0b";
           if (p.motion.axis === "y") {
             ctx.beginPath();
-            ctx.arc(p.baseX, p.baseY - p.motion.amp - p.h * 0.35, 4, 0, Math.PI * 2);
-            ctx.arc(p.baseX, p.baseY + p.motion.amp + p.h * 0.35, 4, 0, Math.PI * 2);
+            ctx.arc(p.baseX, p.baseY - p.motion.amp - p.h * 0.35, 4.5, 0, Math.PI * 2);
+            ctx.arc(p.baseX, p.baseY + p.motion.amp + p.h * 0.35, 4.5, 0, Math.PI * 2);
             ctx.fill();
-          } else {
+          } else if (p.motion.axis === "x") {
             ctx.beginPath();
-            ctx.arc(p.baseX - p.motion.amp - p.w * 0.35, p.baseY, 4, 0, Math.PI * 2);
-            ctx.arc(p.baseX + p.motion.amp + p.w * 0.35, p.baseY, 4, 0, Math.PI * 2);
+            ctx.arc(p.baseX - p.motion.amp - p.w * 0.35, p.baseY, 4.5, 0, Math.PI * 2);
+            ctx.arc(p.baseX + p.motion.amp + p.w * 0.35, p.baseY, 4.5, 0, Math.PI * 2);
             ctx.fill();
           }
+          ctx.restore();
         }
 
         // Drop shadow

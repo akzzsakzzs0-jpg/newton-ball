@@ -467,12 +467,26 @@
         if (!p.motion) continue;
         const prevX = p.x;
         const prevY = p.y;
-        const offset = Math.sin(this.time * p.motion.speed + (p.motion.phase || 0)) * p.motion.amp;
+        const phase = p.motion.phase || 0;
+        const t = this.time * p.motion.speed + phase;
+
         if (p.motion.axis === "x") {
-          p.x = p.baseX + offset;
-        } else {
-          p.y = p.baseY + offset;
+          p.x = p.baseX + Math.sin(t) * p.motion.amp;
+        } else if (p.motion.axis === "y") {
+          p.y = p.baseY + Math.sin(t) * p.motion.amp;
+        } else if (p.motion.axis === "orbit") {
+          const rx = p.motion.ampX ?? p.motion.amp ?? 70;
+          const ry = p.motion.ampY ?? p.motion.amp ?? 70;
+          p.x = p.baseX + Math.cos(t) * rx;
+          p.y = p.baseY + Math.sin(t) * ry;
+        } else if (p.motion.axis === "diagonal") {
+          const s = Math.sin(t);
+          const ax = p.motion.ampX ?? p.motion.amp ?? 80;
+          const ay = p.motion.ampY ?? p.motion.amp ?? 80;
+          p.x = p.baseX + s * ax;
+          p.y = p.baseY + s * ay;
         }
+
         // True platform velocity in px/s for exact relative-velocity collisions
         p.vx = (p.x - prevX) * invDt;
         p.vy = (p.y - prevY) * invDt;
