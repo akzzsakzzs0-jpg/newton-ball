@@ -63,8 +63,11 @@
       this.pullX = 0;
       this.pullY = 0;
       this.aimPower = 0;
+      this.aimAngleDeg = 0;
+      this.aimSpeed = 0;
       this.aimVx = 0;
       this.aimVy = 0;
+      this.isHoveringLaunch = false;
 
       // Viewport transform (letterboxed crisp scaling inside single screen)
       this.viewW = 1280;
@@ -481,6 +484,12 @@
 
       this.canvas.addEventListener("pointerdown", (e) => this._onPointerDown(e));
       this.canvas.addEventListener("pointermove", (e) => this._onPointerMove(e));
+      this.canvas.addEventListener("contextmenu", (e) => {
+        if (this.state === GAME_STATES.AIMING) {
+          e.preventDefault();
+          this.cancelAim();
+        }
+      });
       window.addEventListener("pointerup", () => this._onPointerUp());
       this.canvas.addEventListener("pointercancel", () => this._onPointerUp());
 
@@ -524,6 +533,8 @@
         if (key === "escape") {
           if (instOpen) {
             this.closeInstructions();
+          } else if (this.state === GAME_STATES.AIMING) {
+            this.cancelAim();
           } else if (this.state !== GAME_STATES.MENU) {
             this.togglePause();
           }
@@ -629,6 +640,11 @@
 
     _onPointerDown(e) {
       this.sound.unlock();
+      if (e.button === 2 && this.state === GAME_STATES.AIMING) {
+        this.cancelAim();
+        return;
+      }
+      if (e.button !== 0) return;
       if (this.state !== GAME_STATES.READY && this.state !== GAME_STATES.SIMULATING) return;
       if (!this.dom.overlayResult.classList.contains("hidden")) return;
 
@@ -636,7 +652,7 @@
       const lz = this.physics.launchZone;
       const dist = Math.hypot(pos.x - lz.x, pos.y - lz.y);
 
-      if (dist <= lz.radius * 1.45 && this.shotsLeft > 0) {
+      if (dist <= lz.radius * 1.6 && this.shotsLeft > 0) {
         this._setState(GAME_STATES.AIMING);
         this._updateAim(pos.x, pos.y);
         this.canvas.classList.add("dragging");
@@ -649,9 +665,24 @@
     }
 
     _onPointerMove(e) {
-      if (this.state !== GAME_STATES.AIMING) return;
       const pos = this._toArenaCoords(e);
+      const lz = this.physics.launchZone;
+      const dist = Math.hypot(pos.x - lz.x, pos.y - lz.y);
+      this.isHoveringLaunch =
+        (this.state === GAME_STATES.READY || this.state === GAME_STATES.SIMULATING) &&
+        dist <= lz.radius * 1.6 &&
+        this.shotsLeft > 0;
+
+      if (this.state !== GAME_STATES.AIMING) return;
       this._updateAim(pos.x, pos.y);
+    }
+
+    cancelAim() {
+      if (this.state !== GAME_STATES.AIMING) return;
+      this.aimPower = 0;
+      this.canvas.classList.remove("dragging");
+      this._setState(this.physics.balls.length > 0 && this.physics.balls[this.physics.balls.length - 1].speed > 40 ? GAME_STATES.SIMULATING : GAME_STATES.READY);
+      this._showToast("Launch cancelled", "cyan");
     }
 
     _onPointerUp() {
@@ -672,6 +703,8 @@
       this.aimVx = res.vx;
       this.aimVy = res.vy;
       this.aimPower = res.power;
+      this.aimAngleDeg = res.angleDeg;
+      this.aimSpeed = res.speed;
     }
 
     _fireFrom(pullX, pullY) {
@@ -1097,23 +1130,36 @@
       ctx.restore();
     }
 
+    _powerColor(power) {
+      if (power < 0.08) return "#64748b";
+      if (power < 0.45) return "#38bdf8";
+      if (power < 0.72) return "#34d399";
+      if (power < 0.9) return "#fbbf24";
+      return "#fb7185";
+    }
+
     _drawLaunchArea(ctx) {
       const lz = this.physics.launchZone;
       const pulse = 0.5 + 0.5 * Math.sin(this.clock * 3.8);
+      const hovered = this.isHoveringLaunch && this.state !== GAME_STATES.AIMING;
+      const aiming = this.state === GAME_STATES.AIMING;
+      const pColor = this._powerColor(this.aimPower);
 
       ctx.save();
       // Ambient radial bay glow
-      const halo = ctx.createRadialGradient(lz.x, lz.y, 12, lz.x, lz.y, lz.radius * 1.35);
-      halo.addColorStop(0, `rgba(56, 189, 248, ${0.22 + pulse * 0.1})`);
+      const halo = ctx.createRadialGradient(lz.x, lz.y, 12, lz.x, lz.y, lz.radius * (hovered ? 1.52 : 1.35));
+      halo.addColorStop(0, `rgba(56, 189, 248, ${(hovered ? 0.34 : 0.2) + pulse * 0.1})`);
       halo.addColorStop(1, "rgba(56, 189, 248, 0)");
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(lz.x, lz.y, lz.radius * 1.35, 0, Math.PI * 2);
+      ctx.arc(lz.x, lz.y, lz.radius * (hovered ? 1.52 : 1.35), 0, Math.PI * 2);
       ctx.fill();
 
       // Calibrated dashed launch ring
-      ctx.strokeStyle = `rgba(56, 189, 248, ${0.42 + pulse * 0.28})`;
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = hovered
+        ? "rgba(125, 211, 252, 0.95)"
+        : `rgba(56, 189, 248, ${0.42 + pulse * 0.28})`;
+      ctx.lineWidth = hovered ? 2.6 : 2;
       ctx.setLineDash([8, 6]);
       ctx.beginPath();
       ctx.arc(lz.x, lz.y, lz.radius, 0, Math.PI * 2);
@@ -1121,7 +1167,7 @@
       ctx.setLineDash([]);
 
       // Inner target reticle crosshairs
-      ctx.strokeStyle = "rgba(125, 211, 252, 0.35)";
+      ctx.strokeStyle = hovered ? "rgba(186, 230, 253, 0.65)" : "rgba(125, 211, 252, 0.35)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(lz.x - 16, lz.y);
@@ -1131,54 +1177,141 @@
       ctx.stroke();
 
       // Pedestal anchor label
-      ctx.fillStyle = "rgba(56, 189, 248, 0.85)";
+      ctx.fillStyle = hovered ? "#bae6fd" : "rgba(56, 189, 248, 0.85)";
       ctx.font = "700 10px ui-monospace, monospace";
       ctx.textAlign = "center";
-      ctx.fillText("LAUNCH ZONE", lz.x, lz.y + lz.radius + 17);
+      ctx.fillText(
+        aiming ? "RELEASE TO LAUNCH" : hovered ? "DRAG BACK TO AIM" : "LAUNCH ZONE",
+        lz.x,
+        lz.y + lz.radius + 17
+      );
 
-      // Slingshot band & predicted trajectory arc while aiming
-      if (this.state === GAME_STATES.AIMING && this.aimPower > 0.05) {
-        // Elastic tension line
-        ctx.strokeStyle = this.aimPower > 0.78 ? "#fbbf24" : "#38bdf8";
-        ctx.lineWidth = 4;
+      // Rich mouse aiming guide & dual power indicator while dragging
+      if (aiming) {
+        const powerAngle = Math.atan2(this.aimVy, this.aimVx);
+        const perpX = -Math.sin(powerAngle) * 14;
+        const perpY = Math.cos(powerAngle) * 14;
+
+        // Twin elastic slingshot tether bands anchored on Launch Bay prongs
+        ctx.strokeStyle = pColor;
+        ctx.lineWidth = 3.2;
         ctx.lineCap = "round";
         ctx.beginPath();
-        ctx.moveTo(lz.x, lz.y);
+        ctx.moveTo(lz.x + perpX, lz.y + perpY);
+        ctx.lineTo(this.pullX, this.pullY);
+        ctx.moveTo(lz.x - perpX, lz.y - perpY);
         ctx.lineTo(this.pullX, this.pullY);
         ctx.stroke();
 
-        // Power gauge arc around launch ring
-        const powerAngle = Math.atan2(this.aimVy, this.aimVx);
-        ctx.strokeStyle = this.aimPower > 0.78 ? "#fbbf24" : "#38bdf8";
-        ctx.lineWidth = 4;
+        // Anchor pins
+        ctx.fillStyle = "#e2e8f0";
         ctx.beginPath();
-        ctx.arc(lz.x, lz.y, lz.radius + 7, powerAngle - this.aimPower * 0.9, powerAngle + this.aimPower * 0.9);
+        ctx.arc(lz.x + perpX, lz.y + perpY, 3.6, 0, Math.PI * 2);
+        ctx.arc(lz.x - perpX, lz.y - perpY, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Circular radial power gauge track + active fill
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(lz.x, lz.y, lz.radius + 9, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Deterministic physics trajectory preview dots
-        const pts = this.physics.predictTrajectory(lz.x, lz.y, this.aimVx, this.aimVy, 26, 0.042);
-        for (let i = 0; i < pts.length; i++) {
-          const t = i / pts.length;
-          const r = Math.max(2, 5.2 * (1 - t * 0.65));
-          ctx.fillStyle = `rgba(125, 211, 252, ${(0.88 * (1 - t * 0.78)).toFixed(3)})`;
+        ctx.strokeStyle = pColor;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(
+          lz.x,
+          lz.y,
+          lz.radius + 9,
+          -Math.PI * 0.5,
+          -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, this.aimPower)
+        );
+        ctx.stroke();
+
+        if (this.aimPower >= 0.08) {
+          // Forward launch direction vector arrow
+          const arrowLen = 38 + this.aimPower * 54;
+          const ax = lz.x + Math.cos(powerAngle) * arrowLen;
+          const ay = lz.y + Math.sin(powerAngle) * arrowLen;
+          ctx.strokeStyle = pColor;
+          ctx.fillStyle = pColor;
+          ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.arc(pts[i].x, pts[i].y, r, 0, Math.PI * 2);
+          ctx.moveTo(lz.x, lz.y);
+          ctx.lineTo(ax, ay);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(ax - Math.cos(powerAngle - 0.44) * 11, ay - Math.sin(powerAngle - 0.44) * 11);
+          ctx.lineTo(ax - Math.cos(powerAngle + 0.44) * 11, ay - Math.sin(powerAngle + 0.44) * 11);
+          ctx.closePath();
           ctx.fill();
+
+          // Gravity-curved trajectory preview with 1st-bounce reflection!
+          const pts = this.physics.predictTrajectory(lz.x, lz.y, this.aimVx, this.aimVy, 34, 0.036, 18);
+          for (let i = 0; i < pts.length; i++) {
+            const t = i / pts.length;
+            const r = Math.max(2, 5.4 * (1 - t * 0.62));
+            const alpha = (0.9 * (1 - t * 0.72)).toFixed(3);
+            ctx.fillStyle = pts[i].bounced
+              ? `rgba(251, 191, 36, ${alpha})`
+              : `rgba(125, 211, 252, ${alpha})`;
+            ctx.beginPath();
+            ctx.arc(pts[i].x, pts[i].y, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          if (pts.bouncePoint) {
+            ctx.strokeStyle = "rgba(251, 191, 36, 0.85)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(pts.bouncePoint.x, pts.bouncePoint.y, 10, 0, Math.PI * 2);
+            ctx.stroke();
+          }
         }
 
-        // Power readout pill
-        ctx.fillStyle = "rgba(7, 14, 28, 0.92)";
-        ctx.strokeStyle = this.aimPower > 0.78 ? "#fbbf24" : "#38bdf8";
-        ctx.lineWidth = 1.2;
-        this._roundRect(ctx, this.pullX - 30, this.pullY + 26, 60, 22, 11);
+        // Compact Launch Power Indicator Card anchored cleanly near Launch Bay
+        const cardX = Math.max(38, Math.min(ARENA_WIDTH - 210, lz.x + lz.radius + 22));
+        const cardY = Math.max(46, Math.min(ARENA_HEIGHT - 122, lz.y - 38));
+        ctx.fillStyle = "rgba(7, 14, 28, 0.9)";
+        ctx.strokeStyle = pColor;
+        ctx.lineWidth = 1.4;
+        this._roundRect(ctx, cardX, cardY, 168, 72, 10);
         ctx.fill();
         ctx.stroke();
 
+        const pct = Math.round(this.aimPower * 100);
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "700 9.5px ui-monospace, monospace";
+        ctx.textAlign = "left";
+        ctx.fillText(this.aimPower < 0.08 ? "CANCEL ZONE" : "LAUNCH POWER", cardX + 12, cardY + 16);
+
         ctx.fillStyle = "#f8fafc";
-        ctx.font = "700 10.5px ui-monospace, monospace";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(`${Math.round(this.aimPower * 100)}%`, this.pullX, this.pullY + 37.5);
+        ctx.font = "700 11px ui-monospace, monospace";
+        ctx.textAlign = "right";
+        ctx.fillText(`${pct}%`, cardX + 156, cardY + 16);
+
+        // Linear power bar
+        ctx.fillStyle = "rgba(51, 65, 85, 0.8)";
+        this._roundRect(ctx, cardX + 12, cardY + 25, 144, 9, 4.5);
+        ctx.fill();
+        if (this.aimPower > 0.02) {
+          ctx.fillStyle = pColor;
+          this._roundRect(ctx, cardX + 12, cardY + 25, Math.max(6, 144 * this.aimPower), 9, 4.5);
+          ctx.fill();
+        }
+
+        // Angle & speed readout
+        const spdM = (this.aimSpeed / 100).toFixed(1);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "600 10px ui-monospace, monospace";
+        ctx.textAlign = "left";
+        ctx.fillText(`${Math.round(this.aimAngleDeg)}° · ${spdM} m/s`, cardX + 12, cardY + 51);
+
+        ctx.fillStyle = "#64748b";
+        ctx.font = "600 8.8px ui-monospace, monospace";
+        ctx.fillText("RMB / Esc cancel", cardX + 12, cardY + 63);
       }
 
       ctx.restore();

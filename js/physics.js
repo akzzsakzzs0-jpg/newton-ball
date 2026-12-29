@@ -254,30 +254,36 @@
       const speed = power * this.maxLaunchSpeed;
       const vx = (dx / clampedDist) * speed;
       const vy = (dy / clampedDist) * speed;
+      const angleDeg = (Math.atan2(-vy, vx) * 180) / Math.PI;
 
       return {
         vx,
         vy,
         power,
+        speed,
+        angleDeg,
         pullX: lz.x - dx,
         pullY: lz.y - dy,
       };
     }
 
     /**
-     * Deterministic trajectory preview matching arena gravity & drag.
+     * Deterministic trajectory preview matching arena gravity, drag,
+     * and first bounce reflection off walls and static platforms/ramps.
      */
-    predictTrajectory(startX, startY, vx, vy, steps = 26, stepDt = 0.045) {
+    predictTrajectory(startX, startY, vx, vy, steps = 34, stepDt = 0.036, ballR = 18) {
       const pts = [];
       let x = startX;
       let y = startY;
       let curVx = vx;
       let curVy = vy;
+      let bounced = false;
+      let bouncePoint = null;
 
-      const minX = this.wall + 18;
-      const maxX = this.width - this.wall - 18;
-      const minY = this.wall + 18;
-      const maxY = this.height - this.wall - 18;
+      const minX = this.wall + ballR;
+      const maxX = this.width - this.wall - ballR;
+      const minY = this.wall + ballR;
+      const maxY = this.height - this.wall - ballR;
 
       for (let i = 0; i < steps; i++) {
         const acc = this.computeAcceleration(curVx, curVy);
@@ -286,15 +292,75 @@
         x += curVx * stepDt;
         y += curVy * stepDt;
 
-        if (x < minX || x > maxX || y < minY || y > maxY) {
-          pts.push({
-            x: Math.max(minX, Math.min(maxX, x)),
-            y: Math.max(minY, Math.min(maxY, y)),
-          });
+        // Perimeter wall reflection
+        if (!bounced) {
+          if (x < minX) {
+            x = minX;
+            curVx = Math.abs(curVx) * 0.74;
+            bounced = true;
+            bouncePoint = { x, y };
+          } else if (x > maxX) {
+            x = maxX;
+            curVx = -Math.abs(curVx) * 0.74;
+            bounced = true;
+            bouncePoint = { x, y };
+          } else if (y < minY) {
+            y = minY;
+            curVy = Math.abs(curVy) * 0.74;
+            bounced = true;
+            bouncePoint = { x, y };
+          } else if (y > maxY) {
+            y = maxY;
+            curVy = -Math.abs(curVy) * 0.68;
+            bounced = true;
+            bouncePoint = { x, y };
+          }
+        } else if (x < minX || x > maxX || y < minY || y > maxY) {
           break;
         }
-        pts.push({ x, y });
+
+        // Static platform / ramp reflection (skip moving gates for honest prediction)
+        if (!bounced) {
+          for (const p of this.platforms) {
+            if (p.motion) continue;
+            const cos = Math.cos(-p.angle);
+            const sin = Math.sin(-p.angle);
+            const rx = x - p.x;
+            const ry = y - p.y;
+            const lx = rx * cos - ry * sin;
+            const ly = rx * sin + ry * cos;
+            const hw = p.w * 0.5;
+            const hh = p.h * 0.5;
+            const cx = Math.max(-hw, Math.min(hw, lx));
+            const cy = Math.max(-hh, Math.min(hh, ly));
+            const dx = lx - cx;
+            const dy = ly - cy;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < ballR * ballR && d2 > 0.0001) {
+              const d = Math.sqrt(d2);
+              const lnx = dx / d;
+              const lny = dy / d;
+              const wCos = Math.cos(p.angle);
+              const wSin = Math.sin(p.angle);
+              const nx = lnx * wCos - lny * wSin;
+              const ny = lnx * wSin + lny * wCos;
+              const vn = curVx * nx + curVy * ny;
+              if (vn < 0) {
+                x += nx * (ballR - d);
+                y += ny * (ballR - d);
+                curVx -= (1 + p.restitution) * vn * nx;
+                curVy -= (1 + p.restitution) * vn * ny;
+                bounced = true;
+                bouncePoint = { x, y };
+                break;
+              }
+            }
+          }
+        }
+
+        pts.push({ x, y, bounced });
       }
+      pts.bouncePoint = bouncePoint;
       return pts;
     }
 
