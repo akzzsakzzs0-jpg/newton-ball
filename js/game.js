@@ -960,19 +960,31 @@
 
     _showFailOverlay() {
       const lv = LEVELS[this.levelIndex];
+      const rem = this.physics.getRemainingTargetsCount();
+      const tot = this.physics.getTotalTargetsCount();
       this.sound.playFail();
-      this.dom.resultTag.textContent = `ARENA ${lv.id}`;
+      this.dom.resultTag.textContent = `LEVEL ${lv.id} FAILED`;
       this.dom.resultTitle.textContent = "Out of Shots";
-      this.dom.resultText.textContent = "Adjust your launch arc, use the bumpers, or strike the Newton relays!";
+      this.dom.resultText.textContent =
+        rem === 1
+          ? `So close! ${rem} of ${tot} target remained. Adjust your aim and watch the moving hazard timing.`
+          : `${rem} of ${tot} targets remained. Use precise aiming, bank ramps, and momentum to clear them all!`;
 
       this.dom.resultStat1Val.textContent = String(this.levelScore);
       this.dom.resultStat2Val.textContent = String(this.score);
       this.dom.resultStat3Val.textContent = String(this.bestScore);
 
-      this.dom.btnResultPrimary.textContent = "Retry Arena";
-      this.dom.btnResultPrimary.onclick = () => this.loadLevel(this.levelIndex, true);
-      this.dom.btnResultSecondary.textContent = "Arena 1";
-      this.dom.btnResultSecondary.onclick = () => this.loadLevel(0, true);
+      this.dom.btnResultPrimary.textContent = `Retry Level ${lv.id}`;
+      this.dom.btnResultPrimary.onclick = () => {
+        this.sound.unlock();
+        this.loadLevel(this.levelIndex, true);
+      };
+      this.dom.btnResultSecondary.textContent = "Level 1";
+      this.dom.btnResultSecondary.onclick = () => {
+        this.sound.unlock();
+        this.loadLevel(0, true);
+      };
+      this.dom.overlayResult.classList.remove("celebrate");
       this.dom.overlayResult.classList.remove("hidden");
     }
 
