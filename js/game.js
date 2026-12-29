@@ -33,6 +33,7 @@
         onPlatformHit: (ev) => this._onPlatformHit(ev),
         onBumperHit: (ev) => this._onBumperHit(ev),
         onRelayHit: (ev) => this._onRelayHit(ev),
+        onTargetDamage: (ev) => this._onTargetDamage(ev),
         onTargetHit: (ev) => this._onTargetHit(ev),
         onJump: (ev) => this._onBallJump(ev),
       });
@@ -94,6 +95,7 @@
       this.dom = {
         hudLevel: document.getElementById("hud-level"),
         hudState: document.getElementById("hud-state"),
+        hudTargets: document.getElementById("hud-targets"),
         hudShots: document.getElementById("hud-shots"),
         hudScore: document.getElementById("hud-score"),
         hudBest: document.getElementById("hud-best"),
@@ -786,39 +788,70 @@
       }
     }
 
+    _onTargetDamage(ev) {
+      this.sound.playBumper("amber");
+      this.screenShake = Math.max(this.screenShake, 7);
+      this._spawnShockwave(ev.x, ev.y, ev.target.r * 0.6, ev.target.r * 2.4, "#fbbf24", 0.9);
+      this._spawnSparks(ev.x, ev.y, 18, "#fbbf24", 260);
+      this._addPopup(ev.x, ev.y - ev.target.r - 16, `ARMOR CRACKED · ${ev.target.hp} HP`, "#fde68a");
+      this._showToast(`Armor cracked! ${ev.target.hp} hit left`, "amber");
+      this._updateHUD();
+    }
+
     _onTargetHit(ev) {
       if (this.state === GAME_STATES.WON) return;
-      this._setState(GAME_STATES.WON);
-      this.clearedLevels.add(this.levelIndex);
-      this.sound.playTargetHit();
-      this.screenShake = 11;
-      this.hitStopTimer = 0.055;
-      this.resultDelayTimer = 0.82;
+      const t = ev.target || { points: 500, kind: "core", r: 30 };
+      const allCleared = ev.allCleared !== false;
 
-      const lv = LEVELS[this.levelIndex];
-      const basePts = 500;
-      const spareBonus = this.shotsLeft * 150;
+      const basePts = t.points || 500;
       const relayBonus = ev.viaRelay ? 350 : 0;
       const bounceBonus = ev.ball ? Math.min(300, ev.ball.bounces * 50) : 0;
-      const total = basePts + spareBonus + relayBonus + bounceBonus;
+      const spareBonus = allCleared ? this.shotsLeft * 150 : 0;
+      const total = basePts + relayBonus + bounceBonus + spareBonus;
 
       this.levelScore += total;
       this.score += total;
       this._saveBest(this.score);
 
-      // Dramatic shatter burst!
-      this._spawnShockwave(ev.x, ev.y, 18, 155, "#34d399", 1);
-      this._spawnShockwave(ev.x, ev.y, 10, 95, "#fde68a", 0.9);
-      this._spawnSparks(ev.x, ev.y, 38, "#34d399", 390);
-      this._spawnSparks(ev.x, ev.y, 24, "#fbbf24", 310);
+      const accent =
+        t.kind === "crystal" ? "#38bdf8" : t.kind === "armored" ? "#fbbf24" : "#34d399";
 
-      const label = ev.viaRelay ? `RELAY HIT! +${total}` : `CORE SHATTERED! +${total}`;
-      this._addPopup(ev.x, ev.y - 40, label, "#6ee7b7");
-      this._showToast(
-        ev.viaRelay ? "NEWTON RELAY STRIKE!" : `Arena ${lv.id} Cleared!`,
-        "emerald"
-      );
-      this._syncLevelButtons();
+      // Target destruction shatter burst
+      this._spawnShockwave(ev.x, ev.y, 14, allCleared ? 155 : 108, accent, 1);
+      this._spawnShockwave(ev.x, ev.y, 8, 86, "#fde68a", 0.85);
+      this._spawnSparks(ev.x, ev.y, allCleared ? 40 : 26, accent, allCleared ? 410 : 320);
+      this._spawnSparks(ev.x, ev.y, 16, "#ffffff", 260);
+
+      if (allCleared) {
+        this._setState(GAME_STATES.WON);
+        this.clearedLevels.add(this.levelIndex);
+        this.sound.playTargetHit();
+        this.screenShake = 11;
+        this.hitStopTimer = 0.055;
+        this.resultDelayTimer = 0.82;
+
+        const lv = LEVELS[this.levelIndex];
+        const label = ev.viaRelay ? `RELAY CLEAR! +${total}` : `ARENA CLEARED! +${total}`;
+        this._addPopup(ev.x, ev.y - 40, label, "#6ee7b7");
+        this._showToast(
+          ev.viaRelay ? "NEWTON RELAY STRIKE!" : `Arena ${lv.id} Cleared!`,
+          "emerald"
+        );
+        this._syncLevelButtons();
+      } else {
+        this.sound.playBumper(t.kind === "crystal" ? "cyan" : "amber");
+        this.screenShake = Math.max(this.screenShake, 7.5);
+        this._addPopup(
+          ev.x,
+          ev.y - 34,
+          `+${total} · ${ev.remaining} LEFT`,
+          accent
+        );
+        this._showToast(
+          `${t.kind === "crystal" ? "Crystal" : "Target"} destroyed! ${ev.remaining} remaining`,
+          t.kind === "crystal" ? "cyan" : "amber"
+        );
+      }
       this._updateHUD();
     }
 
@@ -857,7 +890,12 @@
 
     _updateHUD() {
       const lv = LEVELS[this.levelIndex];
+      const rem = this.physics.getRemainingTargetsCount();
+      const tot = this.physics.getTotalTargetsCount();
       this.dom.hudLevel.textContent = `${lv.id}/${LEVELS.length}`;
+      if (this.dom.hudTargets) {
+        this.dom.hudTargets.textContent = `${rem}/${tot}`;
+      }
       this.dom.hudShots.textContent = String(this.shotsLeft);
       this.dom.hudScore.textContent = String(this.score);
       this.dom.hudBest.textContent = String(this.bestScore);
@@ -1510,64 +1548,100 @@
     }
 
     _drawTarget(ctx) {
-      const tgt = this.physics.target;
-      if (!tgt || tgt.hit) return;
-
-      const r = tgt.r;
+      const targets = this.physics.targets || [];
       const pulse = 0.5 + 0.5 * Math.sin(this.clock * 4.2);
 
-      ctx.save();
-      // Pedestal shadow beneath core
-      const glow = ctx.createRadialGradient(tgt.x, tgt.y, r * 0.3, tgt.x, tgt.y, r * 2.5);
-      glow.addColorStop(0, `rgba(16, 185, 129, ${0.46 + pulse * 0.16})`);
-      glow.addColorStop(0.55, "rgba(16, 185, 129, 0.14)");
-      glow.addColorStop(1, "rgba(16, 185, 129, 0)");
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(tgt.x, tgt.y, r * 2.5, 0, Math.PI * 2);
-      ctx.fill();
+      for (const tgt of targets) {
+        if (tgt.hit) continue;
 
-      // Rotating outer segmented energy ring
-      ctx.save();
-      ctx.translate(tgt.x, tgt.y);
-      ctx.rotate(this.clock * 1.4);
-      ctx.strokeStyle = "#34d399";
-      ctx.lineWidth = 3;
-      ctx.setLineDash([12, 8]);
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 9 + pulse * 3, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+        const r = tgt.r * (1 + tgt.flash * 0.14);
+        const sx = tgt.shake > 0.02 ? (Math.random() - 0.5) * tgt.shake * 7 : 0;
+        const sy = tgt.shake > 0.02 ? (Math.random() - 0.5) * tgt.shake * 7 : 0;
+        const tx = tgt.x + sx;
+        const ty = tgt.y + sy;
 
-      // Crystalline Quantum Core sphere
-      const core = ctx.createRadialGradient(tgt.x - r * 0.28, tgt.y - r * 0.28, 2, tgt.x, tgt.y, r);
-      core.addColorStop(0, "#ecfdf5");
-      core.addColorStop(0.32, "#6ee7b7");
-      core.addColorStop(0.7, "#059669");
-      core.addColorStop(1, "#022c22");
-      ctx.fillStyle = core;
-      ctx.beginPath();
-      ctx.arc(tgt.x, tgt.y, r, 0, Math.PI * 2);
-      ctx.fill();
+        const isCrystal = tgt.kind === "crystal";
+        const isArmored = tgt.kind === "armored";
+        const main = isCrystal ? "#38bdf8" : isArmored ? "#f59e0b" : "#34d399";
+        const light = isCrystal ? "#e0f2fe" : isArmored ? "#fef3c7" : "#ecfdf5";
+        const mid = isCrystal ? "#7dd3fc" : isArmored ? "#fcd34d" : "#6ee7b7";
+        const deep = isCrystal ? "#0369a1" : isArmored ? "#b45309" : "#059669";
 
-      // Bullseye ring
-      ctx.strokeStyle = "rgba(253, 230, 138, 0.9)";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(tgt.x, tgt.y, r * 0.52, 0, Math.PI * 2);
-      ctx.stroke();
+        ctx.save();
+        // Ambient halo glow
+        const glow = ctx.createRadialGradient(tx, ty, r * 0.3, tx, ty, r * 2.4);
+        glow.addColorStop(
+          0,
+          isCrystal
+            ? `rgba(56, 189, 248, ${0.44 + tgt.flash * 0.4 + pulse * 0.14})`
+            : isArmored
+            ? `rgba(245, 158, 11, ${0.46 + tgt.flash * 0.4 + pulse * 0.14})`
+            : `rgba(16, 185, 129, ${0.46 + tgt.flash * 0.4 + pulse * 0.16})`
+        );
+        glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(tx, ty, r * 2.4, 0, Math.PI * 2);
+        ctx.fill();
 
-      ctx.fillStyle = "#fef3c7";
-      ctx.beginPath();
-      ctx.arc(tgt.x, tgt.y, 4.8, 0, Math.PI * 2);
-      ctx.fill();
+        // Rotating outer segmented energy ring
+        ctx.save();
+        ctx.translate(tx, ty);
+        ctx.rotate(this.clock * (isCrystal ? -1.8 : 1.4));
+        ctx.strokeStyle = tgt.flash > 0.25 ? "#ffffff" : main;
+        ctx.lineWidth = isArmored ? 3.8 : 2.8;
+        ctx.setLineDash(isArmored ? [16, 7] : [10, 8]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 9 + pulse * 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
 
-      // Label above core
-      ctx.fillStyle = "#6ee7b7";
-      ctx.font = "700 10px ui-monospace, monospace";
-      ctx.textAlign = "center";
-      ctx.fillText("TARGET CORE", tgt.x, tgt.y - r - 20);
-      ctx.restore();
+        // Target body
+        const core = ctx.createRadialGradient(tx - r * 0.28, ty - r * 0.28, 2, tx, ty, r);
+        core.addColorStop(0, light);
+        core.addColorStop(0.35, mid);
+        core.addColorStop(0.72, deep);
+        core.addColorStop(1, "#021814");
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.arc(tx, ty, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Inner bullseye / crack indicator for damaged armored targets
+        ctx.strokeStyle = tgt.maxHp > 1 && tgt.hp < tgt.maxHp ? "#fb7185" : "rgba(253, 230, 138, 0.9)";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(tx, ty, r * 0.52, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = tgt.flash > 0.2 ? "#ffffff" : "#fef3c7";
+        ctx.beginPath();
+        ctx.arc(tx, ty, 4.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // HP pips below multi-HP targets
+        if (tgt.maxHp > 1) {
+          for (let i = 0; i < tgt.maxHp; i++) {
+            const px = tx + (i - (tgt.maxHp - 1) * 0.5) * 12;
+            const py = ty + r + 15;
+            ctx.fillStyle = i < tgt.hp ? "#fbbf24" : "rgba(71, 85, 105, 0.65)";
+            ctx.beginPath();
+            ctx.arc(px, py, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Compact label above target
+        ctx.fillStyle = main;
+        ctx.font = "700 9.5px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(
+          isCrystal ? "CRYSTAL" : isArmored ? `ARMOR ${tgt.hp}/${tgt.maxHp}` : "TARGET CORE",
+          tx,
+          ty - r - 18
+        );
+        ctx.restore();
+      }
     }
 
     _drawBalls(ctx) {

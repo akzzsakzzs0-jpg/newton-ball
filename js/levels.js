@@ -17,6 +17,10 @@
       accent: "#38bdf8",
       launchZone: { x: 165, y: 525, radius: 74 },
       target: { x: 1070, y: 382, r: 30 },
+      targets: [
+        { x: 1070, y: 382, r: 30, kind: "core", points: 500 },
+        { x: 755, y: 405, r: 22, kind: "crystal", points: 250 },
+      ],
       platforms: [
         { x: 165, y: 632, w: 224, h: 24, style: "steel" },
         { x: 545, y: 565, w: 230, h: 22, angle: -18, style: "ramp", restitution: 0.84 },
@@ -41,6 +45,10 @@
       accent: "#f59e0b",
       launchZone: { x: 165, y: 535, radius: 74 },
       target: { x: 1055, y: 468, r: 30 },
+      targets: [
+        { x: 1055, y: 468, r: 30, kind: "core", points: 500 },
+        { x: 765, y: 365, r: 22, kind: "crystal", points: 250 },
+      ],
       platforms: [
         { x: 165, y: 636, w: 218, h: 24, style: "steel" },
         { x: 605, y: 515, w: 40, h: 354, style: "pillar", restitution: 0.78 },
@@ -94,6 +102,10 @@
       accent: "#38bdf8",
       launchZone: { x: 158, y: 530, radius: 74 },
       target: { x: 1085, y: 505, r: 30 },
+      targets: [
+        { x: 1085, y: 505, r: 30, kind: "core", points: 500 },
+        { x: 965, y: 350, r: 22, kind: "crystal", points: 250 },
+      ],
       platforms: [
         { x: 158, y: 632, w: 210, h: 24, style: "steel" },
         {
@@ -128,6 +140,10 @@
       accent: "#f59e0b",
       launchZone: { x: 155, y: 315, radius: 74 },
       target: { x: 1095, y: 360, r: 30 },
+      targets: [
+        { x: 1095, y: 360, r: 30, kind: "armored", hp: 2, points: 700 },
+        { x: 765, y: 365, r: 22, kind: "crystal", points: 250 },
+      ],
       platforms: [
         { x: 155, y: 418, w: 196, h: 24, style: "steel" },
         { x: 375, y: 572, w: 255, h: 22, angle: -22, style: "ramp", restitution: 0.88 },

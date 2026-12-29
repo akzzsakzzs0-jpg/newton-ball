@@ -41,6 +41,7 @@
       this.onPlatformHit = options.onPlatformHit || null;
       this.onBumperHit = options.onBumperHit || null;
       this.onRelayHit = options.onRelayHit || null;
+      this.onTargetDamage = options.onTargetDamage || null;
       this.onTargetHit = options.onTargetHit || null;
       this.onJump = options.onJump || null;
     }
@@ -124,16 +125,43 @@
         flash: 0,
       }));
 
-      this.target = def.target
-        ? {
-            x: def.target.x,
-            y: def.target.y,
-            r: def.target.r ?? 30,
-            hit: false,
-            pulse: 0,
-            shieldHits: def.target.shieldHits ?? 0,
-          }
-        : null;
+      const rawTargets = Array.isArray(def.targets) && def.targets.length > 0
+        ? def.targets
+        : def.target
+        ? [def.target]
+        : [];
+
+      this.targets = rawTargets.map((t, idx) => ({
+        id: idx,
+        x: t.x,
+        y: t.y,
+        r: t.r ?? 30,
+        hp: t.hp ?? 1,
+        maxHp: t.hp ?? 1,
+        points: t.points ?? (t.kind === "crystal" ? 250 : 500),
+        kind: t.kind || "core", // "core" | "crystal" | "armored"
+        hit: false,
+        flash: 0,
+        shake: 0,
+        pulse: 0,
+      }));
+      this.target = this.targets[0] || null;
+    }
+
+    getRemainingTargetsCount() {
+      let count = 0;
+      for (const t of this.targets) {
+        if (!t.hit) count += 1;
+      }
+      return count;
+    }
+
+    getTotalTargetsCount() {
+      return this.targets.length;
+    }
+
+    allTargetsCleared() {
+      return this.targets.length > 0 && this.getRemainingTargetsCount() === 0;
     }
 
     spawnBall(x, y, vx, vy, r = 18) {
@@ -368,9 +396,18 @@
       const clampedDt = Math.min(Math.max(dt, 0), 0.035);
       if (clampedDt === 0) return;
 
-      const subDt = clampedDt / this.substeps;
+      // Adaptive anti-tunneling substepping: guarantee max travel < 0.45 * ballRadius per substep
+      let maxSpeed = 0;
+      for (const b of this.balls) {
+        const s = Math.hypot(b.vx, b.vy);
+        if (s > maxSpeed) maxSpeed = s;
+      }
+      const maxDisp = maxSpeed * clampedDt;
+      const requiredSubsteps = Math.ceil(maxDisp / 7.5);
+      const effectiveSubsteps = Math.max(this.substeps, Math.min(36, requiredSubsteps));
+      const subDt = clampedDt / effectiveSubsteps;
 
-      for (let s = 0; s < this.substeps; s++) {
+      for (let s = 0; s < effectiveSubsteps; s++) {
         this.time += subDt;
         this._updateMovingPlatforms(subDt);
         this._updateRelays(subDt);
@@ -381,6 +418,10 @@
       for (const p of this.platforms) p.flash = Math.max(0, p.flash - clampedDt * 4.5);
       for (const b of this.bumpers) b.flash = Math.max(0, b.flash - clampedDt * 3.8);
       for (const rl of this.relays) rl.flash = Math.max(0, rl.flash - clampedDt * 4.2);
+      for (const t of this.targets) {
+        t.flash = Math.max(0, t.flash - clampedDt * 4.5);
+        t.shake = Math.max(0, t.shake - clampedDt * 5.2);
+      }
 
       for (const ball of this.balls) {
         ball.speed = Math.hypot(ball.vx, ball.vy);
@@ -405,7 +446,8 @@
       }
     }
 
-    _updateMovingPlatforms() {
+    _updateMovingPlatforms(dt) {
+      const invDt = dt > 0 ? 1 / dt : 0;
       for (const p of this.platforms) {
         if (!p.motion) continue;
         const prevX = p.x;
@@ -416,8 +458,9 @@
         } else {
           p.y = p.baseY + offset;
         }
-        p.vx = p.x - prevX;
-        p.vy = p.y - prevY;
+        // True platform velocity in px/s for exact relative-velocity collisions
+        p.vx = (p.x - prevX) * invDt;
+        p.vy = (p.y - prevY) * invDt;
       }
     }
 
@@ -492,24 +535,16 @@
         }
       }
 
-      // Check relay ball hitting the Target Core!
-      if (this.target && !this.target.hit) {
-        for (const rl of this.relays) {
-          const dx = this.target.x - rl.x;
-          const dy = this.target.y - rl.y;
-          const minDist = this.target.r + rl.r;
+      // Check relay ball hitting any active Target
+      for (const rl of this.relays) {
+        for (const t of this.targets) {
+          if (t.hit) continue;
+          const dx = t.x - rl.x;
+          const dy = t.y - rl.y;
+          const minDist = t.r + rl.r;
           if (dx * dx + dy * dy <= minDist * minDist) {
-            this.target.hit = true;
             rl.flash = 1;
-            if (typeof this.onTargetHit === "function") {
-              this.onTargetHit({
-                x: this.target.x,
-                y: this.target.y,
-                speed: Math.hypot(rl.vx, rl.vy),
-                viaRelay: true,
-                ball: null,
-              });
-            }
+            this._applyTargetImpact(t, rl.x, rl.y, Math.hypot(rl.vx, rl.vy), true, null);
           }
         }
       }
@@ -574,50 +609,16 @@
         ball.angle += ball.omega * dt;
         ball.omega *= Math.max(0, 1 - 0.12 * dt);
 
-        // 1. Arena Perimeter Walls
-        if (ball.x - ball.r < minX) {
-          ball.x = minX + ball.r;
-          const spd = Math.abs(ball.vx);
-          ball.vx = spd * ball.restitution;
-          ball.omega = ball.vy / Math.max(1, ball.r) * -0.5;
-          this._applySquash(ball, spd, 0);
-          this._notifyWall(ball, minX, ball.y, spd);
-        } else if (ball.x + ball.r > maxX) {
-          ball.x = maxX - ball.r;
-          const spd = Math.abs(ball.vx);
-          ball.vx = -spd * ball.restitution;
-          ball.omega = ball.vy / Math.max(1, ball.r) * 0.5;
-          this._applySquash(ball, spd, 0);
-          this._notifyWall(ball, maxX, ball.y, spd);
-        }
+        // 1. Arena Perimeter Walls (first pass)
+        this._clampToWalls(ball, minX, maxX, minY, maxY, true);
 
-        if (ball.y - ball.r < minY) {
-          ball.y = minY + ball.r;
-          const spd = Math.abs(ball.vy);
-          ball.vy = spd * ball.restitution;
-          ball.omega = ball.vx / Math.max(1, ball.r) * -0.4;
-          this._applySquash(ball, spd, Math.PI * 0.5);
-          this._notifyWall(ball, ball.x, minY, spd);
-        } else if (ball.y + ball.r > maxY) {
-          ball.y = maxY - ball.r;
-          const spd = Math.abs(ball.vy);
-          ball.grounded = true;
-          ball.groundedTimer = 0.14;
-          ball.vy = spd > 55 ? -spd * 0.68 : 0;
-          // Realistic floor rolling friction + rolling spin coupling (omega = vx / r)
-          const rollFriction = Math.abs(this.controlInput.x) > 0.05 ? 0.9992 : 0.9972;
-          ball.vx *= rollFriction;
-          if (Math.abs(ball.vx) < 4 && Math.abs(this.controlInput.x) === 0) {
-            ball.vx = 0;
+        // 2. Iterative solver passes prevent tunneling/pinching between walls, gates & platforms
+        for (let pass = 0; pass < 2; pass++) {
+          for (const p of this.platforms) {
+            this._collideBallPlatform(ball, p, pass === 0);
           }
-          ball.omega = ball.vx / Math.max(1, ball.r);
-          this._applySquash(ball, spd, Math.PI * 0.5);
-          this._notifyWall(ball, ball.x, maxY, spd);
-        }
-
-        // 2. Platforms, ramps, pillars & moving gates (OBB vs Circle)
-        for (const p of this.platforms) {
-          this._collideBallPlatform(ball, p);
+          // Re-clamp perimeter walls after every platform correction so a ball can never escape
+          this._clampToWalls(ball, minX, maxX, minY, maxY, pass === 0);
         }
 
         // 3. Elastic Bumper Obstacles
@@ -626,11 +627,11 @@
           const dy = ball.y - bm.y;
           const minDist = ball.r + bm.r;
           const distSq = dx * dx + dy * dy;
-          if (distSq >= minDist * minDist || distSq === 0) continue;
+          if (distSq >= minDist * minDist) continue;
 
-          const dist = Math.sqrt(distSq);
-          const nx = dx / dist;
-          const ny = dy / dist;
+          const dist = distSq > 0.00001 ? Math.sqrt(distSq) : 0;
+          const nx = dist > 0 ? dx / dist : 1;
+          const ny = dist > 0 ? dy / dist : 0;
           ball.x = bm.x + nx * minDist;
           ball.y = bm.y + ny * minDist;
 
@@ -638,9 +639,15 @@
           if (vn < 0) {
             ball.vx -= (1 + bm.restitution) * vn * nx;
             ball.vy -= (1 + bm.restitution) * vn * ny;
-            // Extra pinball kick outward
+            // Extra pinball kick outward (still bounded by maxBallSpeed)
             ball.vx += nx * bm.kick;
             ball.vy += ny * bm.kick;
+            const bSpd = Math.hypot(ball.vx, ball.vy);
+            if (bSpd > this.maxBallSpeed) {
+              const s = this.maxBallSpeed / bSpd;
+              ball.vx *= s;
+              ball.vy *= s;
+            }
           }
 
           ball.bounces += 1;
@@ -661,33 +668,36 @@
           }
         }
 
-        // 4. Newton Relay Suspended Balls
+        // 4. Newton Relay Suspended Balls (exact impulse momentum transfer)
         for (const rl of this.relays) {
           const dx = rl.x - ball.x;
           const dy = rl.y - ball.y;
           const minDist = ball.r + rl.r;
           const distSq = dx * dx + dy * dy;
-          if (distSq >= minDist * minDist || distSq === 0) continue;
+          if (distSq >= minDist * minDist) continue;
 
-          const dist = Math.sqrt(distSq);
-          const nx = dx / dist;
-          const ny = dy / dist;
+          const dist = distSq > 0.00001 ? Math.sqrt(distSq) : 0;
+          const nx = dist > 0 ? dx / dist : 1;
+          const ny = dist > 0 ? dy / dist : 0;
           const overlap = minDist - dist;
 
-          ball.x -= nx * overlap * 0.5;
-          ball.y -= ny * overlap * 0.5;
-          rl.x += nx * overlap * 0.5;
-          rl.y += ny * overlap * 0.5;
+          const invM1 = 1 / ball.mass;
+          const invM2 = 1 / rl.mass;
+          const totalInv = invM1 + invM2;
+          ball.x -= nx * overlap * (invM1 / totalInv);
+          ball.y -= ny * overlap * (invM1 / totalInv);
+          rl.x += nx * overlap * (invM2 / totalInv);
+          rl.y += ny * overlap * (invM2 / totalInv);
 
           const rvx = rl.vx - ball.vx;
           const rvy = rl.vy - ball.vy;
           const vn = rvx * nx + rvy * ny;
           if (vn < 0) {
-            const j = (-(1 + 0.96) * vn) / (1 / ball.mass + 1 / rl.mass);
-            ball.vx -= (j * nx) / ball.mass;
-            ball.vy -= (j * ny) / ball.mass;
-            rl.vx += (j * nx) / rl.mass;
-            rl.vy += (j * ny) / rl.mass;
+            const j = (-(1 + 0.96) * vn) / totalInv;
+            ball.vx -= j * nx * invM1;
+            ball.vy -= j * ny * invM1;
+            rl.vx += j * nx * invM2;
+            rl.vy += j * ny * invM2;
             rl.theta = Math.atan2(rl.x - rl.anchorX, rl.y - rl.anchorY);
             this._syncRelayOmega(rl);
             this._syncRelayCartesian(rl);
@@ -706,25 +716,185 @@
           }
         }
 
-        // 5. Target Core Check
-        if (this.target && !this.target.hit) {
-          const dx = this.target.x - ball.x;
-          const dy = this.target.y - ball.y;
-          const minDist = this.target.r + ball.r;
-          if (dx * dx + dy * dy <= minDist * minDist) {
-            this.target.hit = true;
-            ball.flash = 1;
-            if (typeof this.onTargetHit === "function") {
-              this.onTargetHit({
-                x: this.target.x,
-                y: this.target.y,
-                speed: Math.hypot(ball.vx, ball.vy),
-                viaRelay: false,
-                ball,
-              });
+        // 5. Interactive Target Objects Check (with physical bounce & HP reaction)
+        for (const t of this.targets) {
+          if (t.hit) continue;
+          const dx = ball.x - t.x;
+          const dy = ball.y - t.y;
+          const minDist = t.r + ball.r;
+          const distSq = dx * dx + dy * dy;
+          if (distSq > minDist * minDist) continue;
+
+          const dist = distSq > 0.0001 ? Math.sqrt(distSq) : 0;
+          const nx = dist > 0 ? dx / dist : 1;
+          const ny = dist > 0 ? dy / dist : 0;
+          ball.x = t.x + nx * minDist;
+          ball.y = t.y + ny * minDist;
+
+          const vn = ball.vx * nx + ball.vy * ny;
+          if (vn < 0) {
+            const e = t.hp > 1 ? 0.92 : 0.72;
+            ball.vx -= (1 + e) * vn * nx;
+            ball.vy -= (1 + e) * vn * ny;
+          }
+
+          ball.flash = 1;
+          this._applySquash(ball, Math.max(180, Math.abs(vn)), Math.atan2(ny, nx));
+          this._applyTargetImpact(t, t.x, t.y, Math.hypot(ball.vx, ball.vy), false, ball);
+        }
+      }
+
+      // 6. Active Ball-to-Ball Elastic Collisions (momentum transfer when 2+ balls are in play)
+      this._resolveBallBallCollisions(minX, maxX, minY, maxY);
+    }
+
+    _clampToWalls(ball, minX, maxX, minY, maxY, emitEvent) {
+      if (ball.x - ball.r < minX) {
+        ball.x = minX + ball.r;
+        const spd = Math.abs(ball.vx);
+        if (ball.vx < 0) ball.vx = spd * ball.restitution;
+        if (emitEvent) {
+          ball.omega = (ball.vy / Math.max(1, ball.r)) * -0.5;
+          this._applySquash(ball, spd, 0);
+          this._notifyWall(ball, minX, ball.y, spd);
+        }
+      } else if (ball.x + ball.r > maxX) {
+        ball.x = maxX - ball.r;
+        const spd = Math.abs(ball.vx);
+        if (ball.vx > 0) ball.vx = -spd * ball.restitution;
+        if (emitEvent) {
+          ball.omega = (ball.vy / Math.max(1, ball.r)) * 0.5;
+          this._applySquash(ball, spd, 0);
+          this._notifyWall(ball, maxX, ball.y, spd);
+        }
+      }
+
+      if (ball.y - ball.r < minY) {
+        ball.y = minY + ball.r;
+        const spd = Math.abs(ball.vy);
+        if (ball.vy < 0) ball.vy = spd * ball.restitution;
+        if (emitEvent) {
+          ball.omega = (ball.vx / Math.max(1, ball.r)) * -0.4;
+          this._applySquash(ball, spd, Math.PI * 0.5);
+          this._notifyWall(ball, ball.x, minY, spd);
+        }
+      } else if (ball.y + ball.r > maxY) {
+        ball.y = maxY - ball.r;
+        const spd = Math.abs(ball.vy);
+        ball.grounded = true;
+        ball.groundedTimer = 0.14;
+        if (ball.vy > 0) ball.vy = spd > 55 ? -spd * 0.68 : 0;
+        const rollFriction = Math.abs(this.controlInput.x) > 0.05 ? 0.9992 : 0.9972;
+        ball.vx *= rollFriction;
+        if (Math.abs(ball.vx) < 4 && Math.abs(this.controlInput.x) === 0) ball.vx = 0;
+        ball.omega = ball.vx / Math.max(1, ball.r);
+        if (emitEvent) {
+          this._applySquash(ball, spd, Math.PI * 0.5);
+          this._notifyWall(ball, ball.x, maxY, spd);
+        }
+      }
+    }
+
+    _resolveBallBallCollisions(minX, maxX, minY, maxY) {
+      for (let i = 0; i < this.balls.length; i++) {
+        for (let j = i + 1; j < this.balls.length; j++) {
+          const a = this.balls[i];
+          const b = this.balls[j];
+          if (!a.alive || !b.alive) continue;
+
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const minDist = a.r + b.r;
+          const distSq = dx * dx + dy * dy;
+          if (distSq >= minDist * minDist) continue;
+
+          const dist = distSq > 0.00001 ? Math.sqrt(distSq) : 0;
+          const nx = dist > 0 ? dx / dist : 1;
+          const ny = dist > 0 ? dy / dist : 0;
+          const overlap = minDist - dist;
+
+          const invA = 1 / a.mass;
+          const invB = 1 / b.mass;
+          const invSum = invA + invB;
+          a.x -= nx * overlap * (invA / invSum);
+          a.y -= ny * overlap * (invA / invSum);
+          b.x += nx * overlap * (invB / invSum);
+          b.y += ny * overlap * (invB / invSum);
+
+          const rvx = b.vx - a.vx;
+          const rvy = b.vy - a.vy;
+          const vn = rvx * nx + rvy * ny;
+          if (vn < 0) {
+            const e = 0.94;
+            const imp = (-(1 + e) * vn) / invSum;
+            a.vx -= imp * nx * invA;
+            a.vy -= imp * ny * invA;
+            b.vx += imp * nx * invB;
+            b.vy += imp * ny * invB;
+
+            // Keep both balls strictly within walls after separation
+            this._clampToWalls(a, minX, maxX, minY, maxY, false);
+            this._clampToWalls(b, minX, maxX, minY, maxY, false);
+
+            const impactSpeed = Math.abs(vn);
+            if (impactSpeed > 45) {
+              a.flash = 1;
+              b.flash = 1;
+              this._applySquash(a, impactSpeed, Math.atan2(ny, nx));
+              this._applySquash(b, impactSpeed, Math.atan2(-ny, -nx));
+              if (typeof this.onRelayHit === "function") {
+                this.onRelayHit({
+                  x: (a.x + b.x) * 0.5,
+                  y: (a.y + b.y) * 0.5,
+                  speed: impactSpeed,
+                  isChain: true,
+                });
+              }
             }
           }
         }
+      }
+    }
+
+    _applyTargetImpact(t, hitX, hitY, speed, viaRelay, ball) {
+      if (t.hit) return;
+      t.hp -= 1;
+      t.flash = 1;
+      t.shake = 1;
+
+      if (t.hp > 0) {
+        if (typeof this.onTargetDamage === "function") {
+          this.onTargetDamage({
+            target: t,
+            x: t.x,
+            y: t.y,
+            hitX,
+            hitY,
+            speed,
+            viaRelay,
+            ball,
+          });
+        }
+        return;
+      }
+
+      t.hit = true;
+      this.target = this.targets.find((item) => !item.hit) || null;
+      const remaining = this.getRemainingTargetsCount();
+      const total = this.getTotalTargetsCount();
+
+      if (typeof this.onTargetHit === "function") {
+        this.onTargetHit({
+          target: t,
+          x: t.x,
+          y: t.y,
+          speed,
+          viaRelay,
+          ball,
+          remaining,
+          total,
+          allCleared: remaining === 0,
+        });
       }
     }
 
@@ -746,7 +916,7 @@
       }
     }
 
-    _collideBallPlatform(ball, p) {
+    _collideBallPlatform(ball, p, emitEvent = true) {
       // Transform ball center into platform local coordinates
       const cos = Math.cos(-p.angle);
       const sin = Math.sin(-p.angle);
@@ -760,9 +930,9 @@
       const closestX = Math.max(-halfW, Math.min(halfW, localX));
       const closestY = Math.max(-halfH, Math.min(halfH, localY));
 
-      let dx = localX - closestX;
-      let dy = localY - closestY;
-      let distSq = dx * dx + dy * dy;
+      const dx = localX - closestX;
+      const dy = localY - closestY;
+      const distSq = dx * dx + dy * dy;
 
       if (distSq > ball.r * ball.r) return;
 
@@ -797,48 +967,51 @@
       const nx = localNx * wCos - localNy * wSin;
       const ny = localNx * wSin + localNy * wCos;
 
+      // Resolve penetration cleanly
       ball.x += nx * overlap;
       ball.y += ny * overlap;
 
-      const vn = ball.vx * nx + ball.vy * ny;
-      if (vn < 0) {
-        const e = Math.abs(vn) > 65 ? p.restitution : 0.08;
-        const j = -(1 + e) * vn;
-        ball.vx += j * nx;
-        ball.vy += j * ny;
+      // Relative velocity against static or moving platform (exact px/s)
+      const rvx = ball.vx - (p.vx || 0);
+      const rvy = ball.vy - (p.vy || 0);
+      const vn = rvx * nx + rvy * ny;
 
-        // Tangential friction & rolling spin coupling
+      if (vn < 0) {
+        const e = Math.abs(vn) > 65 ? p.restitution : 0.06;
+        const jNormal = -(1 + e) * vn;
+        ball.vx += jNormal * nx;
+        ball.vy += jNormal * ny;
+
+        // Coulomb friction impulse clamped by mu * |jNormal| + realistic spin coupling
         const tx = -ny;
         const ty = nx;
-        const vt = ball.vx * tx + ball.vy * ty;
-        ball.vx -= vt * p.friction * tx;
-        ball.vy -= vt * p.friction * ty;
+        const vt = rvx * tx + rvy * ty;
+        const mu = Math.max(0.02, Math.min(0.45, p.friction * 2.2));
+        const jt = Math.max(-mu * jNormal, Math.min(mu * jNormal, -vt));
+        ball.vx += jt * tx;
+        ball.vy += jt * ty;
 
         // If hitting the top surface of a platform/ramp, mark grounded & couple rolling spin
         if (ny < -0.55) {
           ball.grounded = true;
           ball.groundedTimer = 0.14;
-          ball.omega = vt / Math.max(1, ball.r);
+          ball.omega = (ball.vx * tx + ball.vy * ty) / Math.max(1, ball.r);
         } else {
-          ball.omega = (vt / Math.max(1, ball.r)) * 0.55;
-        }
-
-        // Subtle momentum transfer from moving gate
-        if (p.motion) {
-          ball.vx += p.vx * 14;
-          ball.vy += p.vy * 14;
+          ball.omega = ((ball.vx * tx + ball.vy * ty) / Math.max(1, ball.r)) * 0.55;
         }
 
         const impactSpeed = Math.abs(vn);
-        this._applySquash(ball, impactSpeed, Math.atan2(ny, nx));
-        if (impactSpeed > 65) {
-          ball.bounces += 1;
-          ball.flash = Math.max(ball.flash, Math.min(1, impactSpeed / 400));
-          p.flash = Math.max(p.flash, Math.min(1, impactSpeed / 420));
-          if (typeof this.onPlatformHit === "function") {
-            const wx = p.x + (closestX * wCos - closestY * wSin);
-            const wy = p.y + (closestX * wSin + closestY * wCos);
-            this.onPlatformHit({ x: wx, y: wy, speed: impactSpeed, platform: p, ball });
+        if (emitEvent) {
+          this._applySquash(ball, impactSpeed, Math.atan2(ny, nx));
+          if (impactSpeed > 65) {
+            ball.bounces += 1;
+            ball.flash = Math.max(ball.flash, Math.min(1, impactSpeed / 400));
+            p.flash = Math.max(p.flash, Math.min(1, impactSpeed / 420));
+            if (typeof this.onPlatformHit === "function") {
+              const wx = p.x + (closestX * wCos - closestY * wSin);
+              const wy = p.y + (closestX * wSin + closestY * wCos);
+              this.onPlatformHit({ x: wx, y: wy, speed: impactSpeed, platform: p, ball });
+            }
           }
         }
       }
