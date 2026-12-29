@@ -164,6 +164,21 @@
       return this.targets.length > 0 && this.getRemainingTargetsCount() === 0;
     }
 
+    /**
+     * Independent per-target status snapshot for HUD & game state tracking.
+     */
+    getTargetStatuses() {
+      return this.targets.map((t) => ({
+        id: t.id,
+        kind: t.kind,
+        hp: t.hp,
+        maxHp: t.maxHp,
+        cleared: t.hit,
+        x: t.x,
+        y: t.y,
+      }));
+    }
+
     spawnBall(x, y, vx, vy, r = 18) {
       const ball = {
         x,
