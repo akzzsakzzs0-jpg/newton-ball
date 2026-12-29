@@ -16,6 +16,8 @@
       this.ctx = null;
       this.muted = false;
       this.lastImpactTime = 0;
+      this.musicTimer = null;
+      this.musicStep = 0;
     }
 
     unlock() {
@@ -27,11 +29,51 @@
       if (this.ctx.state === "suspended") {
         this.ctx.resume().catch(() => {});
       }
+      if (!this.muted) this.startMusic();
     }
 
     toggleMute() {
       this.muted = !this.muted;
+      if (this.muted) {
+        this.stopMusic();
+      } else {
+        this.unlock();
+        this.startMusic();
+      }
       return this.muted;
+    }
+
+    startMusic() {
+      if (this.musicTimer || this.muted || !this.ctx) return;
+      // Gentle ambient kinetic-lab arpeggio (pentatonic C-minor / Eb-major vibe)
+      const notes = [130.81, 155.56, 196.0, 233.08, 196.0, 155.56, 174.61, 207.65];
+      this.musicTimer = setInterval(() => {
+        if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+        const now = this.ctx.currentTime;
+        const freq = notes[this.musicStep % notes.length];
+        this.musicStep += 1;
+
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.022, now + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.62);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.65);
+      }, 640);
+    }
+
+    stopMusic() {
+      if (this.musicTimer) {
+        clearInterval(this.musicTimer);
+        this.musicTimer = null;
+      }
     }
 
     playLaunch(power = 0.7) {
