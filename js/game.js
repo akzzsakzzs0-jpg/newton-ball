@@ -96,6 +96,7 @@
         telAccel: document.getElementById("tel-a"),
         telEnergy: document.getElementById("tel-e"),
         telFps: document.getElementById("tel-fps"),
+        btnMenu: document.getElementById("btn-menu"),
         btnPause: document.getElementById("btn-pause"),
         btnTelemetry: document.getElementById("btn-telemetry"),
         btnMute: document.getElementById("btn-mute"),
@@ -107,9 +108,14 @@
         toast: document.getElementById("toast"),
         overlayStart: document.getElementById("overlay-start"),
         btnStart: document.getElementById("btn-start-arena"),
+        btnInstructions: document.getElementById("btn-instructions"),
+        overlayInstructions: document.getElementById("overlay-instructions"),
+        btnInstPlay: document.getElementById("btn-inst-play"),
+        btnInstBack: document.getElementById("btn-inst-back"),
         overlayPause: document.getElementById("overlay-pause"),
         btnResume: document.getElementById("btn-resume"),
         btnPauseRestart: document.getElementById("btn-pause-restart"),
+        btnPauseMenu: document.getElementById("btn-pause-menu"),
         overlayResult: document.getElementById("overlay-result"),
         resultTag: document.getElementById("result-tag"),
         resultTitle: document.getElementById("result-title"),
@@ -119,6 +125,7 @@
         resultStat3Val: document.getElementById("result-stat-3-val"),
         btnResultPrimary: document.getElementById("btn-result-primary"),
         btnResultSecondary: document.getElementById("btn-result-secondary"),
+        btnResultMenu: document.getElementById("btn-result-menu"),
       };
 
       this.resizeObserver = null;
@@ -152,6 +159,43 @@
       if (this.dom.overlayPause) {
         this.dom.overlayPause.classList.toggle("hidden", nextState !== GAME_STATES.PAUSED);
       }
+      if (this.dom.overlayStart) {
+        const instOpen =
+          this.dom.overlayInstructions &&
+          !this.dom.overlayInstructions.classList.contains("hidden");
+        this.dom.overlayStart.classList.toggle(
+          "hidden",
+          nextState !== GAME_STATES.MENU || instOpen
+        );
+      }
+    }
+
+    openMainMenu() {
+      this.canvas.classList.remove("dragging");
+      this.dom.overlayResult.classList.add("hidden");
+      this.dom.overlayInstructions.classList.add("hidden");
+      this.dom.overlayPause.classList.add("hidden");
+      this.loadLevel(this.levelIndex, false);
+      this._setState(GAME_STATES.MENU);
+    }
+
+    openInstructions() {
+      this.dom.overlayStart.classList.add("hidden");
+      this.dom.overlayInstructions.classList.remove("hidden");
+    }
+
+    closeInstructions() {
+      this.dom.overlayInstructions.classList.add("hidden");
+      if (this.state === GAME_STATES.MENU) {
+        this.dom.overlayStart.classList.remove("hidden");
+      }
+    }
+
+    startFromMenu() {
+      this.sound.unlock();
+      this.dom.overlayInstructions.classList.add("hidden");
+      this.dom.overlayStart.classList.add("hidden");
+      this.loadLevel(this.levelIndex, true);
     }
 
     togglePause() {
@@ -341,6 +385,7 @@
         btn.title = `${lv.id}: ${lv.name}`;
         btn.addEventListener("click", () => {
           this.sound.unlock();
+          this.dom.overlayInstructions.classList.add("hidden");
           this.dom.overlayStart.classList.add("hidden");
           this.loadLevel(i, true);
         });
@@ -372,12 +417,13 @@
         }
       });
 
-      this.dom.btnStart.addEventListener("click", () => {
-        this.sound.unlock();
-        this.dom.overlayStart.classList.add("hidden");
-        this._setState(GAME_STATES.READY);
-        this._showToast(`Arena ${LEVELS[this.levelIndex].id}: ${LEVELS[this.levelIndex].name}`, "cyan");
-      });
+      this.dom.btnStart.addEventListener("click", () => this.startFromMenu());
+      this.dom.btnInstructions.addEventListener("click", () => this.openInstructions());
+      this.dom.btnInstPlay.addEventListener("click", () => this.startFromMenu());
+      this.dom.btnInstBack.addEventListener("click", () => this.closeInstructions());
+      this.dom.btnMenu.addEventListener("click", () => this.openMainMenu());
+      this.dom.btnPauseMenu.addEventListener("click", () => this.openMainMenu());
+      this.dom.btnResultMenu.addEventListener("click", () => this.openMainMenu());
 
       if (this.dom.btnPause) {
         this.dom.btnPause.addEventListener("click", () => this.togglePause());
@@ -404,6 +450,7 @@
 
       this.dom.btnRestart.addEventListener("click", () => {
         this.sound.unlock();
+        this.dom.overlayInstructions.classList.add("hidden");
         this.dom.overlayStart.classList.add("hidden");
         this.loadLevel(this.levelIndex, true);
       });
@@ -417,6 +464,7 @@
       this.dom.btnDemoLaunch.addEventListener("click", () => {
         this.sound.unlock();
         if (this.state === GAME_STATES.MENU) {
+          this.dom.overlayInstructions.classList.add("hidden");
           this.dom.overlayStart.classList.add("hidden");
           this._setState(GAME_STATES.READY);
         }
@@ -433,7 +481,25 @@
 
       window.addEventListener("keydown", (e) => {
         const key = e.key.toLowerCase();
+        const instOpen =
+          this.dom.overlayInstructions &&
+          !this.dom.overlayInstructions.classList.contains("hidden");
+
+        if (key === "escape") {
+          if (instOpen) {
+            this.closeInstructions();
+          } else if (this.state !== GAME_STATES.MENU) {
+            this.togglePause();
+          }
+          return;
+        }
+        if (key === "enter" && (this.state === GAME_STATES.MENU || instOpen)) {
+          e.preventDefault();
+          this.startFromMenu();
+          return;
+        }
         if (key === "r") {
+          this.dom.overlayInstructions.classList.add("hidden");
           this.dom.overlayStart.classList.add("hidden");
           this.loadLevel(this.levelIndex, true);
         } else if (key === "p") {
@@ -442,8 +508,8 @@
           this.toggleTelemetry();
         } else if (key === " ") {
           e.preventDefault();
-          if (this.state === GAME_STATES.MENU) {
-            this.dom.btnStart.click();
+          if (this.state === GAME_STATES.MENU || instOpen) {
+            this.startFromMenu();
           } else if (this.state === GAME_STATES.PAUSED) {
             this.togglePause();
           } else if (this.state === GAME_STATES.WON && !this.dom.overlayResult.classList.contains("hidden")) {
@@ -456,6 +522,7 @@
         } else if (key === "m") {
           this.dom.btnMute.click();
         } else if (key >= "1" && key <= String(LEVELS.length)) {
+          this.dom.overlayInstructions.classList.add("hidden");
           this.dom.overlayStart.classList.add("hidden");
           this.loadLevel(Number(key) - 1, true);
         }

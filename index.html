@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>G0403: NEWTON BALL — 2D Physics Arena</title>
+    <title>G0403: NEWTON BALLS — 2D Physics Arena</title>
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
     <link rel="stylesheet" href="css/styles.css" />
   </head>
@@ -38,6 +38,9 @@
         </div>
 
         <div class="top-actions">
+          <button id="btn-menu" class="icon-btn" type="button" title="Main menu (Esc)">
+            Menu
+          </button>
           <button id="btn-telemetry" class="icon-btn active" type="button" title="Toggle physics telemetry (T)">
             Physics
           </button>
@@ -75,36 +78,95 @@
           <span id="arena-caption-text">Drag the sphere inside the Launch Bay and release to hit the Quantum Core.</span>
         </div>
 
-        <!-- Compact Translucent Start Overlay (keeps arena visible!) -->
-        <section id="overlay-start" class="overlay">
-          <div class="overlay-card">
+        <!-- Attractive Main Menu Overlay (live arena visible behind) -->
+        <section id="overlay-start" class="overlay menu-overlay" aria-label="Main Menu">
+          <div class="overlay-card menu-card">
+            <div class="menu-emblem" aria-hidden="true">
+              <span class="emblem-bar"></span>
+              <span class="emblem-ball b1"></span>
+              <span class="emblem-ball b2"></span>
+              <span class="emblem-ball b3"></span>
+            </div>
+
             <span class="overlay-tag">G0403 · 2D Physics Arena</span>
-            <h1 class="overlay-title">NEWTON BALL</h1>
-            <p class="overlay-text">
-              Pull back the sphere inside the <strong>Launch Zone</strong>, aim along
-              the gravity arc, bounce off steel ramps, bumpers &amp; Newton relays, and
-              shatter the <strong>Quantum Core</strong> across 5 single-screen arenas.
+            <h1 class="overlay-title menu-title">NEWTON BALLS</h1>
+            <p class="overlay-text menu-subtitle">
+              Aim with gravity, bank off steel ramps and elastic bumpers, trigger
+              suspended momentum relays, and shatter the Quantum Core.
             </p>
+
             <div class="legend-row">
-              <span class="legend-item"><span class="swatch launch"></span>Launch Bay</span>
+              <span class="legend-item"><span class="swatch launch"></span>Launch Zone</span>
               <span class="legend-item"><span class="swatch bumper"></span>Bumpers &amp; Gates</span>
+              <span class="legend-item"><span class="swatch relay"></span>Newton Relays</span>
               <span class="legend-item"><span class="swatch target"></span>Target Core</span>
             </div>
+
+            <div class="btn-row menu-actions">
+              <button id="btn-start-arena" class="primary-btn menu-play-btn" type="button">
+                Play
+              </button>
+              <button id="btn-instructions" class="secondary-btn" type="button">
+                Instructions
+              </button>
+            </div>
+
+            <p class="menu-tip">Press <kbd>Enter</kbd> or <kbd>Space</kbd> to play · <kbd>1–5</kbd> to jump to an arena</p>
+          </div>
+        </section>
+
+        <!-- Instructions Modal -->
+        <section id="overlay-instructions" class="overlay hidden" aria-label="Game Instructions">
+          <div class="overlay-card instructions-card">
+            <span class="overlay-tag">How To Play</span>
+            <h2 class="overlay-title instructions-title">Instructions</h2>
+
+            <div class="instructions-grid">
+              <div class="inst-block">
+                <h3>Goal</h3>
+                <p>Pull back the steel sphere inside the glowing <strong>Launch Zone</strong>, align the trajectory arc, and hit the green <strong>Quantum Core</strong> before running out of shots.</p>
+              </div>
+              <div class="inst-block">
+                <h3>Arena Mechanics</h3>
+                <p><strong>Ramps</strong> redirect momentum, <strong>bumpers</strong> add pinball bounce &amp; bonus points, <strong>moving gates</strong> block lanes, and <strong>Newton Relays</strong> transfer energy straight into the core.</p>
+              </div>
+              <div class="inst-block">
+                <h3>Scoring</h3>
+                <p><strong>+500</strong> Core shatter, <strong>+150</strong> per spare shot, <strong>+350</strong> Newton Relay strike, <strong>+50</strong> per bounce (up to +300), and bumper bonus points.</p>
+              </div>
+              <div class="inst-block">
+                <h3>Controls</h3>
+                <ul class="key-list">
+                  <li><kbd>Drag</kbd> Aim &amp; release</li>
+                  <li><kbd>Space</kbd> Quick launch</li>
+                  <li><kbd>P</kbd> Pause / resume</li>
+                  <li><kbd>T</kbd> Toggle physics</li>
+                  <li><kbd>R</kbd> Restart arena</li>
+                  <li><kbd>1-5</kbd> Pick arena</li>
+                  <li><kbd>M</kbd> Mute sound</li>
+                  <li><kbd>Esc</kbd> Back / pause</li>
+                </ul>
+              </div>
+            </div>
+
             <div class="btn-row">
-              <button id="btn-start-arena" class="primary-btn" type="button">
-                Enter Arena
+              <button id="btn-inst-play" class="primary-btn" type="button">
+                Play Now
+              </button>
+              <button id="btn-inst-back" class="secondary-btn" type="button">
+                Back to Menu
               </button>
             </div>
           </div>
         </section>
 
         <!-- Pause Overlay -->
-        <section id="overlay-pause" class="overlay hidden">
+        <section id="overlay-pause" class="overlay hidden" aria-label="Pause Menu">
           <div class="overlay-card">
             <span class="overlay-tag">Simulation Paused</span>
             <h2 class="overlay-title">PAUSED</h2>
             <p class="overlay-text">
-              Fixed-timestep physics loop frozen. Resume to continue the shot or restart the arena.
+              Fixed-timestep physics loop frozen. Resume to continue the shot, restart the arena, or return to the main menu.
             </p>
             <div class="btn-row">
               <button id="btn-resume" class="primary-btn" type="button">
@@ -113,12 +175,15 @@
               <button id="btn-pause-restart" class="secondary-btn" type="button">
                 Restart Arena
               </button>
+              <button id="btn-pause-menu" class="secondary-btn" type="button">
+                Main Menu
+              </button>
             </div>
           </div>
         </section>
 
         <!-- Result Overlay -->
-        <section id="overlay-result" class="overlay hidden">
+        <section id="overlay-result" class="overlay hidden" aria-label="Arena Result">
           <div class="overlay-card">
             <span id="result-tag" class="overlay-tag">ARENA CLEARED</span>
             <h2 id="result-title" class="overlay-title">Kinetic Launchpad</h2>
@@ -145,6 +210,9 @@
               </button>
               <button id="btn-result-secondary" class="secondary-btn" type="button">
                 Replay Arena
+              </button>
+              <button id="btn-result-menu" class="secondary-btn" type="button">
+                Main Menu
               </button>
             </div>
           </div>
