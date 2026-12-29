@@ -9,30 +9,30 @@
     {
       id: 1,
       name: "Kinetic Launchpad",
-      subtitle: "Drag the sphere back in the Launch Bay and release to shatter the Quantum Core.",
-      parShots: 1,
-      maxShots: 5,
+      subtitle: "Step 1: Shatter the Crystal using the launch ramp. Step 2: Bank momentum over the divider to clear the Core.",
+      parShots: 2,
+      maxShots: 6,
       gravity: 740,
-      airDrag: 0.035,
+      airDrag: 0.032,
       accent: "#38bdf8",
       launchZone: { x: 165, y: 525, radius: 74 },
       target: { x: 1070, y: 382, r: 30 },
       targets: [
+        { x: 595, y: 405, r: 26, kind: "crystal", points: 250 },
         { x: 1070, y: 382, r: 30, kind: "core", points: 500 },
-        { x: 755, y: 405, r: 22, kind: "crystal", points: 250 },
       ],
       platforms: [
-        { x: 165, y: 632, w: 224, h: 24, style: "steel" },
-        { x: 545, y: 565, w: 230, h: 22, angle: -18, style: "ramp", restitution: 0.84 },
-        { x: 1070, y: 452, w: 220, h: 26, style: "steel" },
-        { x: 1070, y: 575, w: 150, h: 22, style: "pillar" },
+        { x: 165, y: 632, w: 224, h: 24, style: "steel" }, // Launch deck
+        { x: 470, y: 565, w: 220, h: 22, angle: -18, style: "ramp", restitution: 0.86 }, // Step 1 momentum ramp
+        { x: 765, y: 540, w: 34, h: 260, style: "pillar", restitution: 0.82 }, // Static divider obstacle
+        { x: 1070, y: 452, w: 220, h: 26, style: "steel" }, // Step 2 target deck
+        { x: 1070, y: 575, w: 150, h: 22, style: "pillar" }, // Target deck support
       ],
       bumpers: [
-        { x: 645, y: 230, r: 28, restitution: 1.18, kick: 210, color: "amber", points: 150 },
-        { x: 845, y: 310, r: 22, restitution: 1.16, kick: 180, color: "cyan", points: 100 },
+        { x: 765, y: 270, r: 26, restitution: 1.18, kick: 200, color: "amber", points: 150 },
       ],
       relays: [],
-      hintLaunch: { x: 19, y: 590 },
+      hintLaunch: { x: 55, y: 608 },
     },
     {
       id: 2,
