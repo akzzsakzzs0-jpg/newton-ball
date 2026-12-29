@@ -18,7 +18,7 @@
       this.wall = options.wall ?? WALL_THICKNESS;
       this.gravity = options.gravity ?? 760; // px/s^2
       this.airDrag = options.airDrag ?? 0.04; // velocity damping per sec
-      this.substeps = options.substeps ?? 10;
+      this.substeps = options.substeps ?? 4;
       this.maxLaunchSpeed = options.maxLaunchSpeed ?? 1160;
       this.maxPullDistance = options.maxPullDistance ?? 165;
 

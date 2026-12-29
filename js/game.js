@@ -61,6 +61,9 @@
       this.fps = 60;
       this.fpsFrames = 0;
       this.fpsClock = 0;
+      this._telemetryTimer = 0;
+      this._lastHudTimerText = "";
+      this._lastLevel1Step = 0;
 
       // Aim / Slingshot
       this.pullX = 0;
@@ -566,6 +569,8 @@
             this.togglePause();
           } else if (this.state === GAME_STATES.WON && !this.dom.overlayResult.classList.contains("hidden")) {
             this.dom.btnResultPrimary.click();
+          } else if (this.state === GAME_STATES.FAILED && !this.dom.overlayResult.classList.contains("hidden")) {
+            this.dom.btnResultPrimary.click();
           } else if (this.state === GAME_STATES.READY) {
             this.dom.btnDemoLaunch.click();
           } else if (this.state === GAME_STATES.SIMULATING) {
@@ -592,6 +597,8 @@
       this.shotsUsed = 0;
       this.levelTimeLimit = lv.timeLimit || 60;
       this.timeRemaining = this.levelTimeLimit;
+      this._lastHudTimerText = "";
+      this._lastLevel1Step = 0;
       if (this.levelScore > 0 && !this.clearedLevels.has(this.levelIndex)) {
         this.score = Math.max(0, this.score - this.levelScore);
       }
@@ -913,9 +920,12 @@
         const secs = Math.max(0, Math.ceil(this.timeRemaining));
         const mm = String(Math.floor(secs / 60)).padStart(2, "0");
         const ss = String(secs % 60).padStart(2, "0");
-        this.dom.hudTimer.textContent = `${mm}:${ss}`;
-        this.dom.hudTimer.className =
-          secs <= 10 ? "value amber" : "value cyan";
+        const timerText = `${mm}:${ss}`;
+        if (timerText !== this._lastHudTimerText) {
+          this._lastHudTimerText = timerText;
+          this.dom.hudTimer.textContent = timerText;
+          this.dom.hudTimer.className = secs <= 10 ? "value amber" : "value cyan";
+        }
       }
     }
 
@@ -1672,8 +1682,9 @@
         ctx.textBaseline = "middle";
         ctx.fillText("STEP 1", crystal.x, crystal.y + crystal.r + 25.5);
 
-        // Update caption for step 1
-        if (this.dom.captionText && this.state !== GAME_STATES.WON) {
+        // Update caption for step 1 only when step changes
+        if (this.dom.captionText && this.state !== GAME_STATES.WON && this._lastLevel1Step !== 1) {
+          this._lastLevel1Step = 1;
           this.dom.captionText.textContent =
             "Step 1: Drag back in the Launch Bay and release to shatter the cyan Crystal.";
         }
@@ -1698,8 +1709,9 @@
         ctx.textBaseline = "middle";
         ctx.fillText("STEP 2", core.x, core.y + core.r + 25.5);
 
-        // Update caption for step 2
-        if (this.dom.captionText && this.state !== GAME_STATES.WON) {
+        // Update caption for step 2 only when step changes
+        if (this.dom.captionText && this.state !== GAME_STATES.WON && this._lastLevel1Step !== 2) {
+          this._lastLevel1Step = 2;
           this.dom.captionText.textContent =
             "Step 2: Launch with more power to arc over the divider (or bank off the bumper) into the Core!";
         }
@@ -2064,8 +2076,24 @@
       }
 
       this._render();
-      this._updateHUD();
-      this._updateTelemetryHUD();
+
+      // Throttle timer HUD & telemetry DOM updates to avoid per-frame layout thrashing
+      this._telemetryTimer += rawDt;
+      if (this._telemetryTimer >= 0.1) {
+        this._telemetryTimer = 0;
+        this._updateTelemetryHUD();
+      }
+      if (this.dom.hudTimer) {
+        const secs = Math.max(0, Math.ceil(this.timeRemaining));
+        const mm = String(Math.floor(secs / 60)).padStart(2, "0");
+        const ss = String(secs % 60).padStart(2, "0");
+        const timerText = `${mm}:${ss}`;
+        if (timerText !== this._lastHudTimerText) {
+          this._lastHudTimerText = timerText;
+          this.dom.hudTimer.textContent = timerText;
+          this.dom.hudTimer.className = secs <= 10 ? "value amber" : "value cyan";
+        }
+      }
       requestAnimationFrame((t) => this._loop(t));
     }
   }
