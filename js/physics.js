@@ -31,12 +31,39 @@
       this.balls = []; // active launched balls
       this.time = 0;
 
+      // Real-time external control force input (normalized -1..1)
+      this.controlInput = { x: 0, y: 0 };
+      this.controlForce = 560; // px/s^2 per unit mass (F = m * a)
+      this.maxBallSpeed = 1480; // px/s safety clamp against runaway chains
+
       // Event hooks
       this.onWallHit = options.onWallHit || null;
       this.onPlatformHit = options.onPlatformHit || null;
       this.onBumperHit = options.onBumperHit || null;
       this.onRelayHit = options.onRelayHit || null;
       this.onTargetHit = options.onTargetHit || null;
+      this.onJump = options.onJump || null;
+    }
+
+    setControlInput(x, y = 0) {
+      this.controlInput.x = Math.max(-1, Math.min(1, x));
+      this.controlInput.y = Math.max(-1, Math.min(1, y));
+    }
+
+    tryJump() {
+      const ball = this.balls[this.balls.length - 1];
+      if (!ball || (!ball.grounded && ball.groundedTimer <= 0)) return false;
+      const jumpImpulse = 430; // vertical velocity boost
+      ball.vy = Math.min(ball.vy, 0) - jumpImpulse;
+      ball.grounded = false;
+      ball.groundedTimer = 0;
+      ball.squash = 0.24;
+      ball.squashAngle = Math.PI * 0.5;
+      ball.flash = 0.65;
+      if (typeof this.onJump === "function") {
+        this.onJump({ x: ball.x, y: ball.y + ball.r, ball });
+      }
+      return true;
     }
 
     loadArena(def) {
@@ -118,9 +145,18 @@
         ax: 0,
         ay: this.gravity,
         speed: Math.hypot(vx, vy),
+        angle: 0, // rotation radians
+        omega: vx / Math.max(1, r) * 0.35, // angular velocity rad/s
         r,
         mass: 1,
+        momentumX: vx,
+        momentumY: vy,
+        momentum: Math.hypot(vx, vy),
         restitution: 0.74,
+        grounded: false,
+        groundedTimer: 0,
+        squash: 0,
+        squashAngle: 0,
         alive: true,
         age: 0,
         bounces: 0,
@@ -135,17 +171,20 @@
     }
 
     /**
-     * Computes instantaneous net acceleration vector (gravity + linear air drag).
+     * Computes instantaneous net acceleration vector from gravity, linear air drag,
+     * and active player control force (a = F_net / m).
      */
-    computeAcceleration(vx, vy) {
+    computeAcceleration(vx, vy, controlX = 0, mass = 1) {
+      const fx = controlX * this.controlForce - this.airDrag * vx * mass;
+      const fy = mass * this.gravity - this.airDrag * vy * mass;
       return {
-        ax: -this.airDrag * vx,
-        ay: this.gravity - this.airDrag * vy,
+        ax: fx / mass,
+        ay: fy / mass,
       };
     }
 
     /**
-     * Returns live physics telemetry (gravity, velocity, acceleration, energy, momentum)
+     * Returns live physics telemetry (gravity, velocity, acceleration, momentum, spin, energy)
      * for the primary active ball (or ready launch state).
      */
     getTelemetry() {
@@ -165,6 +204,8 @@
           ay: gMeters,
           speed: 0,
           momentum: 0,
+          omega: 0,
+          grounded: false,
           ke: 0,
           pe,
           te: pe,
@@ -189,6 +230,8 @@
         ay: ayM,
         speed: speedM,
         momentum: active.mass * speedM,
+        omega: active.omega,
+        grounded: active.grounded,
         ke,
         pe,
         te: ke + pe,
@@ -275,6 +318,10 @@
 
       for (const ball of this.balls) {
         ball.speed = Math.hypot(ball.vx, ball.vy);
+        ball.momentumX = ball.mass * ball.vx;
+        ball.momentumY = ball.mass * ball.vy;
+        ball.momentum = ball.mass * ball.speed;
+        ball.squash = Math.max(0, ball.squash - clampedDt * 2.8);
         ball.flash = Math.max(0, ball.flash - clampedDt * 5);
         ball.age += clampedDt;
         const spd = Math.hypot(ball.vx, ball.vy);
@@ -426,28 +473,55 @@
       for (const ball of this.balls) {
         if (!ball.alive) continue;
 
-        // Explicit acceleration -> velocity -> position (semi-implicit Euler integration)
-        const acc = this.computeAcceleration(ball.vx, ball.vy);
+        ball.grounded = false;
+        ball.groundedTimer = Math.max(0, ball.groundedTimer - dt);
+
+        // Explicit Newton's 2nd Law: a = F_net / m -> v += a*dt -> p += v*dt
+        const acc = this.computeAcceleration(
+          ball.vx,
+          ball.vy,
+          this.controlInput.x,
+          ball.mass
+        );
         ball.ax = acc.ax;
         ball.ay = acc.ay;
 
         ball.vx += ball.ax * dt;
         ball.vy += ball.ay * dt;
+
+        // Safety clamp against extreme multi-bumper chains
+        const curSpeed = Math.hypot(ball.vx, ball.vy);
+        if (curSpeed > this.maxBallSpeed) {
+          const s = this.maxBallSpeed / curSpeed;
+          ball.vx *= s;
+          ball.vy *= s;
+        }
         ball.speed = Math.hypot(ball.vx, ball.vy);
+        ball.momentumX = ball.mass * ball.vx;
+        ball.momentumY = ball.mass * ball.vy;
+        ball.momentum = ball.mass * ball.speed;
 
         ball.x += ball.vx * dt;
         ball.y += ball.vy * dt;
+
+        // Natural rotational angle integration with subtle air spin decay
+        ball.angle += ball.omega * dt;
+        ball.omega *= Math.max(0, 1 - 0.12 * dt);
 
         // 1. Arena Perimeter Walls
         if (ball.x - ball.r < minX) {
           ball.x = minX + ball.r;
           const spd = Math.abs(ball.vx);
           ball.vx = spd * ball.restitution;
+          ball.omega = ball.vy / Math.max(1, ball.r) * -0.5;
+          this._applySquash(ball, spd, 0);
           this._notifyWall(ball, minX, ball.y, spd);
         } else if (ball.x + ball.r > maxX) {
           ball.x = maxX - ball.r;
           const spd = Math.abs(ball.vx);
           ball.vx = -spd * ball.restitution;
+          ball.omega = ball.vy / Math.max(1, ball.r) * 0.5;
+          this._applySquash(ball, spd, 0);
           this._notifyWall(ball, maxX, ball.y, spd);
         }
 
@@ -455,12 +529,23 @@
           ball.y = minY + ball.r;
           const spd = Math.abs(ball.vy);
           ball.vy = spd * ball.restitution;
+          ball.omega = ball.vx / Math.max(1, ball.r) * -0.4;
+          this._applySquash(ball, spd, Math.PI * 0.5);
           this._notifyWall(ball, ball.x, minY, spd);
         } else if (ball.y + ball.r > maxY) {
           ball.y = maxY - ball.r;
           const spd = Math.abs(ball.vy);
+          ball.grounded = true;
+          ball.groundedTimer = 0.14;
           ball.vy = spd > 55 ? -spd * 0.68 : 0;
-          ball.vx *= 0.996;
+          // Realistic floor rolling friction + rolling spin coupling (omega = vx / r)
+          const rollFriction = Math.abs(this.controlInput.x) > 0.05 ? 0.9992 : 0.9972;
+          ball.vx *= rollFriction;
+          if (Math.abs(ball.vx) < 4 && Math.abs(this.controlInput.x) === 0) {
+            ball.vx = 0;
+          }
+          ball.omega = ball.vx / Math.max(1, ball.r);
+          this._applySquash(ball, spd, Math.PI * 0.5);
           this._notifyWall(ball, ball.x, maxY, spd);
         }
 
@@ -495,6 +580,8 @@
           ball.bounces += 1;
           ball.hitBumpers += 1;
           ball.flash = 1;
+          ball.omega += ((ball.vx * -ny + ball.vy * nx) / Math.max(1, ball.r)) * 0.4;
+          this._applySquash(ball, Math.max(220, Math.abs(vn) * 1.4), Math.atan2(ny, nx));
           bm.flash = 1;
 
           if (typeof this.onBumperHit === "function") {
@@ -575,6 +662,15 @@
       }
     }
 
+    _applySquash(ball, impactSpeed, normalAngle) {
+      if (impactSpeed < 120) return;
+      const amt = Math.min(0.28, (impactSpeed - 100) / 1450);
+      if (amt > ball.squash) {
+        ball.squash = amt;
+        ball.squashAngle = normalAngle;
+      }
+    }
+
     _notifyWall(ball, x, y, speed) {
       if (speed < 48) return;
       ball.bounces += 1;
@@ -645,12 +741,21 @@
         ball.vx += j * nx;
         ball.vy += j * ny;
 
-        // Tangential friction
+        // Tangential friction & rolling spin coupling
         const tx = -ny;
         const ty = nx;
         const vt = ball.vx * tx + ball.vy * ty;
         ball.vx -= vt * p.friction * tx;
         ball.vy -= vt * p.friction * ty;
+
+        // If hitting the top surface of a platform/ramp, mark grounded & couple rolling spin
+        if (ny < -0.55) {
+          ball.grounded = true;
+          ball.groundedTimer = 0.14;
+          ball.omega = vt / Math.max(1, ball.r);
+        } else {
+          ball.omega = (vt / Math.max(1, ball.r)) * 0.55;
+        }
 
         // Subtle momentum transfer from moving gate
         if (p.motion) {
@@ -659,6 +764,7 @@
         }
 
         const impactSpeed = Math.abs(vn);
+        this._applySquash(ball, impactSpeed, Math.atan2(ny, nx));
         if (impactSpeed > 65) {
           ball.bounces += 1;
           ball.flash = Math.max(ball.flash, Math.min(1, impactSpeed / 400));

@@ -34,7 +34,11 @@
         onBumperHit: (ev) => this._onBumperHit(ev),
         onRelayHit: (ev) => this._onRelayHit(ev),
         onTargetHit: (ev) => this._onTargetHit(ev),
+        onJump: (ev) => this._onBallJump(ev),
       });
+
+      // Live directional force keys (Arrows / WASD)
+      this.keysDown = new Set();
 
       // Explicit Game State Machine
       this.state = GAME_STATES.MENU;
@@ -94,6 +98,7 @@
         telGravity: document.getElementById("tel-g"),
         telVelocity: document.getElementById("tel-v"),
         telAccel: document.getElementById("tel-a"),
+        telMomentum: document.getElementById("tel-p"),
         telEnergy: document.getElementById("tel-e"),
         telFps: document.getElementById("tel-fps"),
         btnMenu: document.getElementById("btn-menu"),
@@ -479,11 +484,42 @@
       window.addEventListener("pointerup", () => this._onPointerUp());
       this.canvas.addEventListener("pointercancel", () => this._onPointerUp());
 
+      window.addEventListener("keyup", (e) => {
+        const k = e.key.toLowerCase();
+        this.keysDown.delete(k);
+        this._syncControlInput();
+      });
+
+      window.addEventListener("blur", () => {
+        this.keysDown.clear();
+        this.physics.setControlInput(0, 0);
+      });
+
       window.addEventListener("keydown", (e) => {
         const key = e.key.toLowerCase();
         const instOpen =
           this.dom.overlayInstructions &&
           !this.dom.overlayInstructions.classList.contains("hidden");
+
+        // Real-time directional force & hop for the active controllable ball
+        if (
+          key === "arrowleft" ||
+          key === "arrowright" ||
+          key === "a" ||
+          key === "d"
+        ) {
+          this.keysDown.add(key);
+          this._syncControlInput();
+          return;
+        }
+        if (key === "arrowup" || key === "w") {
+          if (this.state === GAME_STATES.SIMULATING) {
+            e.preventDefault();
+            this.sound.unlock();
+            this.physics.tryJump();
+          }
+          return;
+        }
 
         if (key === "escape") {
           if (instOpen) {
@@ -661,6 +697,19 @@
       this._updateHUD();
     }
 
+    _syncControlInput() {
+      const left = this.keysDown.has("arrowleft") || this.keysDown.has("a");
+      const right = this.keysDown.has("arrowright") || this.keysDown.has("d");
+      const x = (right ? 1 : 0) - (left ? 1 : 0);
+      this.physics.setControlInput(x, 0);
+    }
+
+    _onBallJump(ev) {
+      this.sound.playLaunch(0.45);
+      this._spawnShockwave(ev.x, ev.y, 6, 36, "#38bdf8", 0.6);
+      this._spawnSparks(ev.x, ev.y, 10, "#7dd3fc", 130);
+    }
+
     _onWallHit(ev) {
       this.sound.playSteelHit(ev.speed);
       const count = Math.min(10, Math.max(3, Math.round(ev.speed / 85)));
@@ -833,6 +882,9 @@
       this.dom.telGravity.textContent = `${t.g.toFixed(2)} m/s²`;
       this.dom.telVelocity.textContent = `${t.speed.toFixed(2)} m/s (${t.vx.toFixed(1)}, ${t.vy.toFixed(1)})`;
       this.dom.telAccel.textContent = `(${t.ax.toFixed(2)}, ${t.ay.toFixed(2)}) m/s²`;
+      if (this.dom.telMomentum) {
+        this.dom.telMomentum.textContent = `${t.momentum.toFixed(2)} kg·m/s · ω ${t.omega.toFixed(1)}`;
+      }
       this.dom.telEnergy.textContent = `KE ${t.ke.toFixed(1)} · PE ${t.pe.toFixed(1)} J`;
       this.dom.telFps.textContent = `${Math.round(this.fps)} FPS`;
     }
@@ -847,6 +899,27 @@
 
       // Physics always updates smoothly for live moving gates & relays (except when paused)
       this.physics.step(dt);
+
+      // Subtle directional thrust sparks when steering the active controllable ball
+      if (
+        this.state === GAME_STATES.SIMULATING &&
+        Math.abs(this.physics.controlInput.x) > 0.1 &&
+        this.physics.balls.length > 0 &&
+        Math.random() < 0.45
+      ) {
+        const b = this.physics.balls[this.physics.balls.length - 1];
+        const dir = this.physics.controlInput.x;
+        this.particles.push({
+          x: b.x - dir * b.r * 0.95,
+          y: b.y + (Math.random() - 0.5) * 6,
+          vx: -dir * (110 + Math.random() * 80),
+          vy: (Math.random() - 0.5) * 45,
+          life: 0.18 + Math.random() * 0.12,
+          maxLife: 0.3,
+          size: 2.1,
+          color: "#38bdf8",
+        });
+      }
 
       // Dust motes drift gently through spotlights
       for (const d of this.dust) {
@@ -1396,12 +1469,46 @@
           }
           ctx.restore();
         }
-        this._drawChromeSphere(ctx, ball.x, ball.y, ball.r, ball.flash, "#38bdf8");
+        this._drawChromeSphere(ctx, ball.x, ball.y, ball.r, ball.flash, "#38bdf8", ball);
+
+        // Subtle live velocity vector arrow when Physics Telemetry is enabled
+        if (this.showTelemetry && ball.speed > 45) {
+          const vScale = Math.min(0.11, 74 / ball.speed);
+          const ex = ball.x + ball.vx * vScale;
+          const ey = ball.y + ball.vy * vScale;
+          const ang = Math.atan2(ball.vy, ball.vx);
+          ctx.save();
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.72)";
+          ctx.fillStyle = "rgba(56, 189, 248, 0.85)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(ball.x, ball.y);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(ex, ey);
+          ctx.lineTo(ex - Math.cos(ang - 0.48) * 7, ey - Math.sin(ang - 0.48) * 7);
+          ctx.lineTo(ex - Math.cos(ang + 0.48) * 7, ey - Math.sin(ang + 0.48) * 7);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
       }
     }
 
-    _drawChromeSphere(ctx, x, y, r, flash, accent) {
+    _drawChromeSphere(ctx, x, y, r, flash, accent, physBall = null) {
       ctx.save();
+
+      // Subtle elastic squash-and-stretch on impact bounces
+      if (physBall && physBall.squash > 0.01) {
+        const s = physBall.squash;
+        ctx.translate(x, y);
+        ctx.rotate(physBall.squashAngle);
+        ctx.scale(1 - s * 0.75, 1 + s * 0.55);
+        ctx.rotate(-physBall.squashAngle);
+        ctx.translate(-x, -y);
+      }
+
       if (flash > 0.08) {
         const halo = ctx.createRadialGradient(x, y, r * 0.5, x, y, r * 1.85);
         halo.addColorStop(0, accent);
@@ -1424,6 +1531,24 @@
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
+
+      // Rotating brushed meridian seam so rolling & angular spin are clearly visible
+      if (physBall) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(physBall.angle);
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.42)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.68, -0.7, 0.7);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.68, Math.PI - 0.55, Math.PI + 0.55);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       ctx.strokeStyle = flash > 0.2 ? accent : "rgba(226, 232, 240, 0.42)";
       ctx.lineWidth = flash > 0.2 ? 2 : 1.1;
