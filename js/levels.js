@@ -37,31 +37,42 @@
     {
       id: 2,
       name: "Ricochet Bay",
-      subtitle: "Arc high over the armored divider or bank off the ceiling deflector.",
-      parShots: 1,
-      maxShots: 5,
+      subtitle: "Time the moving hazard gate, bank off the ceiling deflector, and clear both dual targets!",
+      parShots: 2,
+      maxShots: 6,
       gravity: 760,
-      airDrag: 0.035,
+      airDrag: 0.032,
       accent: "#f59e0b",
-      launchZone: { x: 165, y: 535, radius: 74 },
-      target: { x: 1055, y: 468, r: 30 },
+      launchZone: { x: 162, y: 525, radius: 74 },
+      target: { x: 1065, y: 482, r: 30 },
       targets: [
-        { x: 1055, y: 468, r: 30, kind: "core", points: 500 },
-        { x: 765, y: 365, r: 22, kind: "crystal", points: 250 },
+        { x: 815, y: 245, r: 23, kind: "crystal", points: 300 },
+        { x: 1065, y: 482, r: 30, kind: "core", points: 550 },
       ],
       platforms: [
-        { x: 165, y: 636, w: 218, h: 24, style: "steel" },
-        { x: 605, y: 515, w: 40, h: 354, style: "pillar", restitution: 0.78 },
-        { x: 660, y: 128, w: 260, h: 22, angle: 16, style: "ramp", restitution: 0.86 },
-        { x: 1055, y: 532, w: 220, h: 26, style: "steel" },
-        { x: 1090, y: 292, w: 160, h: 20, angle: 30, style: "ramp", restitution: 0.84 },
+        { x: 162, y: 632, w: 220, h: 24, style: "steel" }, // Launch deck
+        { x: 430, y: 525, w: 170, h: 22, angle: -24, style: "ramp", restitution: 0.86 }, // Lower launch ramp
+        { x: 600, y: 515, w: 38, h: 350, style: "pillar", restitution: 0.8 }, // Static armored divider
+        { x: 660, y: 122, w: 270, h: 22, angle: 16, style: "ramp", restitution: 0.88 }, // Ceiling deflector
+        {
+          x: 910,
+          y: 380,
+          w: 28,
+          h: 138,
+          style: "gate",
+          restitution: 0.88,
+          motion: { axis: "y", amp: 96, speed: 1.85, phase: 0.4 },
+        }, // Dynamic oscillating hazard gate
+        { x: 1065, y: 548, w: 228, h: 26, style: "steel" }, // Target deck
+        { x: 1110, y: 268, w: 165, h: 20, angle: 30, style: "ramp", restitution: 0.86 }, // Corner bank ramp
       ],
       bumpers: [
-        { x: 415, y: 285, r: 24, restitution: 1.18, kick: 200, color: "cyan", points: 120 },
-        { x: 875, y: 270, r: 28, restitution: 1.2, kick: 210, color: "amber", points: 180 },
+        { x: 425, y: 278, r: 25, restitution: 1.2, kick: 210, color: "cyan", points: 140 },
+        { x: 755, y: 410, r: 22, restitution: 1.18, kick: 195, color: "amber", points: 160 },
+        { x: 960, y: 185, r: 23, restitution: 1.2, kick: 200, color: "amber", points: 180 },
       ],
       relays: [],
-      hintLaunch: { x: 71, y: 620 },
+      hintLaunch: { x: 62, y: 618 },
     },
     {
       id: 3,
