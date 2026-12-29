@@ -1,0 +1,161 @@
+/**
+ * G0403: Newton Ball - Single-Screen 2D Physics Arena Level Definitions
+ * Coordinates live in the virtual 1280x720 arena (inside walls: x=28..1252, y=28..692).
+ */
+(function (global) {
+  "use strict";
+
+  const ARENA_LEVELS = [
+    {
+      id: 1,
+      name: "Kinetic Launchpad",
+      subtitle: "Drag the sphere back in the Launch Bay and release to shatter the Quantum Core.",
+      parShots: 1,
+      maxShots: 5,
+      gravity: 740,
+      airDrag: 0.035,
+      accent: "#38bdf8",
+      launchZone: { x: 165, y: 525, radius: 74 },
+      target: { x: 1070, y: 382, r: 30 },
+      platforms: [
+        { x: 165, y: 632, w: 224, h: 24, style: "steel" },
+        { x: 545, y: 565, w: 230, h: 22, angle: -18, style: "ramp", restitution: 0.84 },
+        { x: 1070, y: 452, w: 220, h: 26, style: "steel" },
+        { x: 1070, y: 575, w: 150, h: 22, style: "pillar" },
+      ],
+      bumpers: [
+        { x: 645, y: 230, r: 28, restitution: 1.18, kick: 210, color: "amber", points: 150 },
+        { x: 845, y: 310, r: 22, restitution: 1.16, kick: 180, color: "cyan", points: 100 },
+      ],
+      relays: [],
+      hintLaunch: { x: 19, y: 590 },
+    },
+    {
+      id: 2,
+      name: "Ricochet Bay",
+      subtitle: "Arc high over the armored divider or bank off the ceiling deflector.",
+      parShots: 1,
+      maxShots: 5,
+      gravity: 760,
+      airDrag: 0.035,
+      accent: "#f59e0b",
+      launchZone: { x: 165, y: 535, radius: 74 },
+      target: { x: 1055, y: 468, r: 30 },
+      platforms: [
+        { x: 165, y: 636, w: 218, h: 24, style: "steel" },
+        { x: 605, y: 515, w: 40, h: 354, style: "pillar", restitution: 0.78 },
+        { x: 660, y: 128, w: 260, h: 22, angle: 16, style: "ramp", restitution: 0.86 },
+        { x: 1055, y: 532, w: 220, h: 26, style: "steel" },
+        { x: 1090, y: 292, w: 160, h: 20, angle: 30, style: "ramp", restitution: 0.84 },
+      ],
+      bumpers: [
+        { x: 415, y: 285, r: 24, restitution: 1.18, kick: 200, color: "cyan", points: 120 },
+        { x: 875, y: 270, r: 28, restitution: 1.2, kick: 210, color: "amber", points: 180 },
+      ],
+      relays: [],
+      hintLaunch: { x: 71, y: 620 },
+    },
+    {
+      id: 3,
+      name: "Newton Relay",
+      subtitle: "Strike the suspended Newton spheres to transfer momentum straight into the Core!",
+      parShots: 1,
+      maxShots: 5,
+      gravity: 740,
+      airDrag: 0.032,
+      accent: "#10b981",
+      launchZone: { x: 162, y: 365, radius: 74 },
+      target: { x: 860, y: 345, r: 30 },
+      platforms: [
+        { x: 162, y: 472, w: 202, h: 24, style: "steel" },
+        { x: 690, y: 158, w: 260, h: 20, style: "steel" }, // Overhead relay beam
+        { x: 560, y: 590, w: 350, h: 22, angle: -9, style: "ramp", restitution: 0.84 },
+        { x: 960, y: 495, w: 240, h: 26, style: "steel" },
+      ],
+      bumpers: [
+        { x: 390, y: 220, r: 24, restitution: 1.16, kick: 190, color: "amber", points: 150 },
+        { x: 1120, y: 230, r: 24, restitution: 1.16, kick: 190, color: "cyan", points: 150 },
+      ],
+      relays: [
+        { x: 648, y: 365, r: 21, cableLen: 197 },
+        { x: 690, y: 365, r: 21, cableLen: 197 },
+        { x: 732, y: 365, r: 21, cableLen: 197 },
+      ],
+      hintLaunch: { x: 51, y: 397 },
+    },
+    {
+      id: 4,
+      name: "Bumper Cascade",
+      subtitle: "Time the moving gate and chain elastic bumpers into the target alcove.",
+      parShots: 1,
+      maxShots: 6,
+      gravity: 760,
+      airDrag: 0.032,
+      accent: "#38bdf8",
+      launchZone: { x: 158, y: 530, radius: 74 },
+      target: { x: 1085, y: 505, r: 30 },
+      platforms: [
+        { x: 158, y: 632, w: 210, h: 24, style: "steel" },
+        {
+          x: 635,
+          y: 360,
+          w: 28,
+          h: 176,
+          style: "gate",
+          restitution: 0.86,
+          motion: { axis: "y", amp: 135, speed: 1.65, phase: 0 },
+        },
+        { x: 395, y: 570, w: 170, h: 20, angle: -22, style: "ramp", restitution: 0.86 },
+        { x: 1080, y: 175, w: 210, h: 22, angle: 34, style: "ramp", restitution: 0.88 },
+        { x: 1085, y: 572, w: 210, h: 26, style: "steel" },
+      ],
+      bumpers: [
+        { x: 445, y: 278, r: 26, restitution: 1.2, kick: 210, color: "amber", points: 150 },
+        { x: 825, y: 228, r: 28, restitution: 1.22, kick: 220, color: "cyan", points: 180 },
+        { x: 845, y: 515, r: 24, restitution: 1.18, kick: 200, color: "amber", points: 140 },
+      ],
+      relays: [],
+      hintLaunch: { x: 34, y: 620 },
+    },
+    {
+      id: 5,
+      name: "Grand Kinetic Vault",
+      subtitle: "Thread past the oscillating shield, bank off the ramps, and breach the vault core!",
+      parShots: 2,
+      maxShots: 6,
+      gravity: 750,
+      airDrag: 0.03,
+      accent: "#f59e0b",
+      launchZone: { x: 155, y: 315, radius: 74 },
+      target: { x: 1095, y: 360, r: 30 },
+      platforms: [
+        { x: 155, y: 418, w: 196, h: 24, style: "steel" },
+        { x: 375, y: 572, w: 255, h: 22, angle: -22, style: "ramp", restitution: 0.88 },
+        {
+          x: 645,
+          y: 215,
+          w: 185,
+          h: 22,
+          style: "gate",
+          restitution: 0.86,
+          motion: { axis: "x", amp: 110, speed: 1.75, phase: 0.7 },
+        },
+        { x: 650, y: 562, w: 36, h: 260, style: "pillar", restitution: 0.8 },
+        { x: 915, y: 148, w: 190, h: 18, style: "steel" }, // Overhead relay beam
+        { x: 1095, y: 428, w: 196, h: 26, style: "steel" },
+      ],
+      bumpers: [
+        { x: 495, y: 325, r: 24, restitution: 1.2, kick: 210, color: "cyan", points: 150 },
+        { x: 855, y: 515, r: 26, restitution: 1.2, kick: 215, color: "amber", points: 180 },
+        { x: 1110, y: 188, r: 24, restitution: 1.18, kick: 200, color: "amber", points: 160 },
+      ],
+      relays: [
+        { x: 894, y: 332, r: 20, cableLen: 175 },
+        { x: 934, y: 332, r: 20, cableLen: 175 },
+      ],
+      hintLaunch: { x: 4, y: 360 },
+    },
+  ];
+
+  global.ARENA_LEVELS = ARENA_LEVELS;
+})(window);
