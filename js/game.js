@@ -1086,6 +1086,9 @@
       // 6. Elastic bumper obstacles
       this._drawBumpers(ctx);
 
+      // 6.5. Level 1 introductory two-step visual hints
+      this._drawLevel1Hints(ctx);
+
       // 7. Glowing Quantum Target Core
       this._drawTarget(ctx);
 
@@ -1545,6 +1548,76 @@
         ctx.fill();
         ctx.restore();
       }
+    }
+
+    _drawLevel1Hints(ctx) {
+      if (this.levelIndex !== 0) return;
+      const targets = this.physics.targets || [];
+      if (targets.length < 2) return;
+
+      const crystal = targets.find((t) => t.kind === "crystal");
+      const core = targets.find((t) => t.kind === "core");
+      const pulse = 0.5 + 0.5 * Math.sin(this.clock * 3.4);
+
+      ctx.save();
+      ctx.setLineDash([7, 7]);
+      ctx.lineWidth = 2;
+
+      // Step 1 guide: Launch Bay -> Crystal via launch ramp
+      if (crystal && !crystal.hit) {
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(0.28 + pulse * 0.22).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(165, 525);
+        ctx.quadraticCurveTo(380, 390, crystal.x - 18, crystal.y + 8);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(7, 14, 28, 0.86)";
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
+        ctx.lineWidth = 1.2;
+        this._roundRect(ctx, crystal.x - 36, crystal.y + crystal.r + 14, 72, 22, 11);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#7dd3fc";
+        ctx.font = "700 10px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("STEP 1", crystal.x, crystal.y + crystal.r + 25.5);
+
+        // Update caption for step 1
+        if (this.dom.captionText && this.state !== GAME_STATES.WON) {
+          this.dom.captionText.textContent =
+            "Step 1: Drag back in the Launch Bay and release to shatter the cyan Crystal.";
+        }
+      } else if (core && !core.hit) {
+        // Step 2 guide: Arc over divider / bank off bumper -> Quantum Core
+        ctx.strokeStyle = `rgba(52, 211, 153, ${(0.32 + pulse * 0.24).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(165, 525);
+        ctx.quadraticCurveTo(640, 145, core.x - 16, core.y - 8);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(7, 14, 28, 0.86)";
+        ctx.strokeStyle = "rgba(52, 211, 153, 0.75)";
+        ctx.lineWidth = 1.2;
+        this._roundRect(ctx, core.x - 36, core.y + core.r + 14, 72, 22, 11);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#6ee7b7";
+        ctx.font = "700 10px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("STEP 2", core.x, core.y + core.r + 25.5);
+
+        // Update caption for step 2
+        if (this.dom.captionText && this.state !== GAME_STATES.WON) {
+          this.dom.captionText.textContent =
+            "Step 2: Launch with more power to arc over the divider (or bank off the bumper) into the Core!";
+        }
+      }
+
+      ctx.restore();
     }
 
     _drawTarget(ctx) {
