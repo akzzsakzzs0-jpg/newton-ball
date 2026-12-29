@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>G0403: NEWTON BALL — 2D Physics Game</title>
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="top-bar">
+        <div class="brand">
+          <img src="assets/logo.svg" alt="G0403: Newton Ball" class="brand-logo" />
+        </div>
+
+        <div class="mode-switch" role="tablist" aria-label="Game mode">
+          <button id="btn-mode-challenge" class="mode-btn active" type="button">
+            Challenge
+          </button>
+          <button id="btn-mode-sandbox" class="mode-btn" type="button">
+            Sandbox
+          </button>
+        </div>
+
+        <div class="top-actions">
+          <button id="btn-mute" class="icon-btn" type="button" title="Toggle audio (M)">
+            Sound: On
+          </button>
+          <button id="btn-reset" class="icon-btn" type="button" title="Reset (R)">
+            Reset
+          </button>
+        </div>
+      </header>
+
+      <main class="stage-wrapper">
+        <canvas id="game-canvas" aria-label="G0403 Newton Ball game canvas"></canvas>
+
+        <!-- Challenge Mode HUD -->
+        <div id="hud-challenge" class="hud-row">
+          <div class="hud-group">
+            <div class="hud-card">
+              <span class="hud-label">Level</span>
+              <span id="hud-level" class="hud-value cyan">1/6</span>
+            </div>
+            <div class="hud-card">
+              <span class="hud-label">Hits</span>
+              <span id="hud-hits" class="hud-value green">0/2</span>
+            </div>
+            <div class="hud-card">
+              <span class="hud-label">Shots</span>
+              <span id="hud-shots" class="hud-value amber">5</span>
+            </div>
+          </div>
+
+          <div class="hud-group">
+            <div class="hud-card">
+              <span class="hud-label">Score</span>
+              <span id="hud-score" class="hud-value">0</span>
+            </div>
+            <div class="hud-card">
+              <span class="hud-label">Combo</span>
+              <span id="hud-combo" class="hud-value cyan">x1</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sandbox Mode HUD -->
+        <div id="hud-sandbox" class="hud-row hidden">
+          <div class="hud-group">
+            <div class="hud-card">
+              <span class="hud-label">Collisions</span>
+              <span id="hud-collisions" class="hud-value cyan">0</span>
+            </div>
+            <div class="hud-card">
+              <span class="hud-label">Conserved</span>
+              <span id="hud-conservation" class="hud-value green">100%</span>
+            </div>
+          </div>
+
+          <div class="energy-panel">
+            <div class="energy-row">
+              <span class="energy-tag">KE</span>
+              <div class="energy-bar-track">
+                <div id="bar-ke" class="energy-bar-fill ke"></div>
+              </div>
+              <span id="val-ke" class="energy-num">0.00J</span>
+            </div>
+            <div class="energy-row">
+              <span class="energy-tag">PE</span>
+              <div class="energy-bar-track">
+                <div id="bar-pe" class="energy-bar-fill pe"></div>
+              </div>
+              <span id="val-pe" class="energy-num">0.00J</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+        <div id="objective-pill" class="objective-pill">
+          <span class="objective-dot"></span>
+          <span id="objective-text">Drag balls back and release to hit the target arc.</span>
+        </div>
+
+        <!-- Start Overlay -->
+        <section id="overlay-start" class="overlay">
+          <div class="overlay-card">
+            <span class="overlay-tag">G0403 Physics Game</span>
+            <h1 class="overlay-title">NEWTON BALL</h1>
+            <p class="overlay-text">
+              Pull and release polished steel spheres to transfer momentum cleanly
+              across the cradle. Hit glowing target arcs in Challenge Mode, or
+              experiment with gravity and elasticity in Sandbox Mode.
+            </p>
+            <div class="btn-row">
+              <button id="btn-start-game" class="primary-btn" type="button">
+                Play Challenge
+              </button>
+              <button id="btn-start-sandbox" class="secondary-btn" type="button">
+                Open Sandbox
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Result Overlay -->
+        <section id="overlay-result" class="overlay hidden">
+          <div class="overlay-card">
+            <span id="result-tag" class="overlay-tag">LEVEL CLEARED</span>
+            <h2 id="result-title" class="overlay-title">First Transfer</h2>
+            <p id="result-text" class="overlay-text">Nice momentum transfer!</p>
+
+            <div class="overlay-stats">
+              <div class="stat-box">
+                <span id="result-stat-1-label" class="hud-label">Score</span>
+                <span id="result-stat-1-val" class="hud-value cyan">0</span>
+              </div>
+              <div class="stat-box">
+                <span id="result-stat-2-label" class="hud-label">Best</span>
+                <span id="result-stat-2-val" class="hud-value amber">0</span>
+              </div>
+              <div class="stat-box">
+                <span id="result-stat-3-label" class="hud-label">Combo</span>
+                <span id="result-stat-3-val" class="hud-value green">x1</span>
+              </div>
+            </div>
+
+            <div class="btn-row">
+              <button id="btn-result-primary" class="primary-btn" type="button">
+                Next Level
+              </button>
+              <button id="btn-result-secondary" class="secondary-btn" type="button">
+                Sandbox Mode
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="controls-dock">
+        <div class="quick-actions">
+          <button id="btn-pull-1" class="chip-btn" type="button" title="Shortcut: 1">
+            Pull 1
+          </button>
+          <button id="btn-pull-2" class="chip-btn" type="button" title="Shortcut: 2">
+            Pull 2
+          </button>
+          <button id="btn-pull-3" class="chip-btn" type="button" title="Shortcut: 3">
+            Pull 3
+          </button>
+          <button id="btn-stop" class="chip-btn accent" type="button" title="Shortcut: Space">
+            Stop
+          </button>
+        </div>
+
+        <div class="sliders-grid">
+          <label id="wrap-balls" class="slider-control">
+            <span class="slider-head">Balls <strong id="val-balls">5</strong></span>
+            <input id="slider-balls" type="range" min="3" max="7" step="1" value="5" />
+          </label>
+          <label id="wrap-gravity" class="slider-control">
+            <span class="slider-head">Gravity <strong id="val-gravity">9.8</strong></span>
+            <input id="slider-gravity" type="range" min="1.6" max="24.8" step="0.2" value="9.81" />
+          </label>
+          <label id="wrap-restitution" class="slider-control">
+            <span class="slider-head">Elasticity <strong id="val-restitution">0.998</strong></span>
+            <input id="slider-restitution" type="range" min="0.5" max="1" step="0.002" value="0.998" />
+          </label>
+          <label id="wrap-damping" class="slider-control">
+            <span class="slider-head">Drag <strong id="val-damping">0.0012</strong></span>
+            <input id="slider-damping" type="range" min="0" max="0.02" step="0.0005" value="0.0012" />
+          </label>
+        </div>
+      </footer>
+    </div>
+
+    <script src="js/physics.js" defer></script>
+    <script src="js/assets.js" defer></script>
+    <script src="js/game.js" defer></script>
+  </body>
+</html>

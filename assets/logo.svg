@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 48" width="180" height="48">
+  <defs>
+    <radialGradient id="ballGrad" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="35%" stop-color="#94a3b8"/>
+      <stop offset="78%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </radialGradient>
+    <linearGradient id="barGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#e2e8f0"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(4, 3)">
+    <line x1="6" y1="5" x2="46" y2="5" stroke="url(#barGrad)" stroke-width="3.2" stroke-linecap="round"/>
+    <line x1="15" y1="6.5" x2="15" y2="27" stroke="#94a3b8" stroke-width="1.3"/>
+    <line x1="26" y1="6.5" x2="26" y2="27" stroke="#94a3b8" stroke-width="1.3"/>
+    <line x1="37" y1="6.5" x2="43" y2="24" stroke="#38bdf8" stroke-width="1.3"/>
+    <circle cx="15" cy="31" r="6.2" fill="url(#ballGrad)"/>
+    <circle cx="26" cy="31" r="6.2" fill="url(#ballGrad)"/>
+    <circle cx="43.5" cy="28" r="6.2" fill="url(#ballGrad)" stroke="#38bdf8" stroke-width="1"/>
+  </g>
+  <text x="60" y="21" fill="#38bdf8" font-family="system-ui, -apple-system, sans-serif" font-size="10" font-weight="700" letter-spacing="2.2">G0403</text>
+  <text x="60" y="38" fill="#f1f5f9" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="800" letter-spacing="0.8">NEWTON BALL</text>
+</svg>
